@@ -1,0 +1,832 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { 
+  Plus, 
+  Trash2, 
+  Save, 
+  Download, 
+  Upload, 
+  ChevronRight, 
+  CheckCircle2, 
+  Clock, 
+  ShoppingBag, 
+  ListOrdered, 
+  PieChart, 
+  Package, 
+  Settings,
+  Edit2,
+  X,
+  FileText,
+  AlertCircle
+} from 'lucide-react';
+// import { motion, AnimatePresence } from 'motion/react';
+import { format } from 'date-fns';
+import { ptBR } from 'date-fns/locale';
+import { toJpeg } from 'html-to-image';
+import { cn } from './lib/utils';
+import { Sale, SaleItem, PaymentMethod, AppData } from './types';
+
+const PAYMENT_METHODS: PaymentMethod[] = [
+  'Cartão de Crédito',
+  'Cartão de Débito',
+  'Pix',
+  'Dinheiro',
+  'A Acertar'
+];
+
+const generateId = () => {
+  try {
+    return crypto.randomUUID();
+  } catch (e) {
+    return Math.random().toString(36).substring(2) + Date.now().toString(36);
+  }
+};
+
+export default function App() {
+  console.log("App component rendering");
+  const [activeTab, setActiveTab] = useState<'venda' | 'contas' | 'fechamento' | 'produtos' | 'backup'>('venda');
+  const [sales, setSales] = useState<Sale[]>([]);
+  const [currentSale, setCurrentSale] = useState<Sale | null>(null);
+  const [editingSaleId, setEditingSaleId] = useState<string | null>(null);
+  
+  // Receipt ref for generation
+  const receiptRef = useRef<HTMLDivElement>(null);
+
+  // Load data from localStorage
+  useEffect(() => {
+    const savedData = localStorage.getItem('feira_gestor_data');
+    if (savedData) {
+      try {
+        const parsed = JSON.parse(savedData);
+        setSales(parsed.sales || []);
+      } catch (e) {
+        console.error("Error loading data", e);
+      }
+    }
+  }, []);
+
+  // Save data to localStorage
+  useEffect(() => {
+    localStorage.setItem('feira_gestor_data', JSON.stringify({ sales }));
+  }, [sales]);
+
+  const handleOpenSale = () => {
+    const newSale: Sale = {
+      id: generateId(),
+      clientName: '',
+      items: [],
+      total: 0,
+      status: 'open',
+      createdAt: new Date().toISOString(),
+    };
+    setCurrentSale(newSale);
+  };
+
+  const addItemToSale = (sale: Sale) => {
+    const newItem: SaleItem = {
+      id: generateId(),
+      productName: '',
+      quantity: 0,
+      unit: 'kg',
+      unitPrice: 0,
+      total: 0,
+    };
+    const updatedSale = { ...sale, items: [...sale.items, newItem] };
+    if (currentSale?.id === sale.id) setCurrentSale(updatedSale);
+    if (editingSaleId === sale.id) {
+       setSales(prev => prev.map(s => s.id === sale.id ? updatedSale : s));
+    }
+  };
+
+  const updateItem = (sale: Sale, itemId: string, updates: Partial<SaleItem>) => {
+    const updatedItems = sale.items.map(item => {
+      if (item.id === itemId) {
+        const newItem = { ...item, ...updates };
+        newItem.total = newItem.quantity * newItem.unitPrice;
+        return newItem;
+      }
+      return item;
+    });
+    const total = updatedItems.reduce((acc, item) => acc + item.total, 0);
+    const updatedSale = { ...sale, items: updatedItems, total };
+    
+    if (currentSale?.id === sale.id) setCurrentSale(updatedSale);
+    if (editingSaleId === sale.id) {
+       setSales(prev => prev.map(s => s.id === sale.id ? updatedSale : s));
+    }
+  };
+
+  const removeItem = (sale: Sale, itemId: string) => {
+    const updatedItems = sale.items.filter(item => item.id !== itemId);
+    const total = updatedItems.reduce((acc, item) => acc + item.total, 0);
+    const updatedSale = { ...sale, items: updatedItems, total };
+    
+    if (currentSale?.id === sale.id) setCurrentSale(updatedSale);
+    if (editingSaleId === sale.id) {
+       setSales(prev => prev.map(s => s.id === sale.id ? updatedSale : s));
+    }
+  };
+
+  const closeSale = async (method: PaymentMethod) => {
+    if (!currentSale) return;
+    
+    const finalizedSale: Sale = {
+      ...currentSale,
+      paymentMethod: method,
+      status: 'closed',
+      closedAt: new Date().toISOString(),
+    };
+    
+    setSales(prev => [...prev, finalizedSale]);
+    setCurrentSale(null);
+    
+    // Auto download receipt if needed? User asked for JPG generation.
+    // We'll provide a button for it in the closed accounts tab too.
+  };
+
+  const downloadReceipt = async (sale: Sale) => {
+    // We need to render the receipt temporarily to capture it
+    const element = document.getElementById(`receipt-${sale.id}`);
+    if (!element) return;
+    
+    try {
+      const dataUrl = await toJpeg(element, { quality: 0.95, backgroundColor: '#fff' });
+      const link = document.createElement('a');
+      link.download = `nota-${sale.clientName || 'cliente'}-${format(new Date(sale.closedAt || sale.createdAt), 'yyyy-MM-dd-HHmm')}.jpg`;
+      link.href = dataUrl;
+      link.click();
+    } catch (err) {
+      console.error('oops, something went wrong!', err);
+    }
+  };
+
+  const handleBackup = () => {
+    const data = JSON.stringify({ sales });
+    const blob = new Blob([data], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.download = `backup-feira-${format(new Date(), 'yyyy-MM-dd')}.json`;
+    link.href = url;
+    link.click();
+  };
+
+  const handleRestore = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      try {
+        const parsed = JSON.parse(event.target?.result as string);
+        if (parsed.sales) {
+          setSales(parsed.sales);
+          alert('Backup restaurado com sucesso!');
+        }
+      } catch (err) {
+        alert('Erro ao restaurar backup. Arquivo inválido.');
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  // Calculations for Fechamento
+  const stats = useMemo(() => {
+    const totalsByMethod = PAYMENT_METHODS.reduce((acc, method) => {
+      acc[method] = sales
+        .filter(s => s.paymentMethod === method && s.status === 'closed')
+        .reduce((sum, s) => sum + s.total, 0);
+      return acc;
+    }, {} as Record<PaymentMethod, number>);
+
+    const totalReceived = Object.entries(totalsByMethod)
+      .filter(([method]) => method !== 'A Acertar')
+      .reduce((sum, [_, val]) => sum + val, 0);
+    
+    const totalToSettle = totalsByMethod['A Acertar'] || 0;
+    const grandTotal = totalReceived + totalToSettle;
+
+    return { totalsByMethod, totalReceived, totalToSettle, grandTotal };
+  }, [sales]);
+
+  // Calculations for Products
+  const productStats = useMemo(() => {
+    const stats: Record<string, { weight: number, unit: number, total: number }> = {};
+    sales.filter(s => s.status === 'closed').forEach(sale => {
+      sale.items.forEach(item => {
+        const name = item.productName || 'Sem Nome';
+        if (!stats[name]) stats[name] = { weight: 0, unit: 0, total: 0 };
+        if (item.unit === 'kg') stats[name].weight += item.quantity;
+        else stats[name].unit += item.quantity;
+        stats[name].total += item.total;
+      });
+    });
+    return Object.entries(stats).sort((a, b) => b[1].total - a[1].total);
+  }, [sales]);
+
+  return (
+    <div className="min-h-screen bg-[#F5F5F0] text-[#141414] font-sans pb-24">
+      <div className="bg-red-500 text-white p-2 text-center text-xs">Debug: App Rendered</div>
+      {/* Header */}
+      <header className="bg-white border-b border-[#141414]/10 p-4 sticky top-0 z-10 shadow-sm">
+        <div className="max-w-4xl mx-auto flex justify-between items-center">
+          <h1 className="text-xl font-bold tracking-tight flex items-center gap-2">
+            <ShoppingBag className="w-6 h-6 text-emerald-600" />
+            Feira Gestor
+          </h1>
+          <div className="text-right">
+            <p className="text-xs font-medium text-[#141414]/50 uppercase tracking-widest">
+              {format(new Date(), "EEEE, d 'de' MMMM", { locale: ptBR })}
+            </p>
+            <p className="text-sm font-mono font-bold">
+              {format(new Date(), "HH:mm")}
+            </p>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-4xl mx-auto p-4">
+        {/* Tab: Venda */}
+        {activeTab === 'venda' && (
+          <div className="space-y-6">
+              {!currentSale ? (
+                <div className="flex flex-col items-center justify-center py-20 bg-white rounded-3xl border border-dashed border-[#141414]/20">
+                  <ShoppingBag className="w-16 h-16 text-[#141414]/10 mb-4" />
+                  <button
+                    onClick={handleOpenSale}
+                    className="bg-emerald-600 text-white px-8 py-4 rounded-2xl font-bold text-lg shadow-lg shadow-emerald-600/20 hover:bg-emerald-700 transition-all active:scale-95 flex items-center gap-2"
+                  >
+                    <Plus className="w-6 h-6" />
+                    Abrir Nova Venda
+                  </button>
+                </div>
+              ) : (
+                <div className="bg-white rounded-3xl shadow-xl border border-[#141414]/5 overflow-hidden">
+                  <div className="p-6 border-b border-[#141414]/5 bg-emerald-50/50 flex justify-between items-center">
+                    <div className="flex-1">
+                      <label className="text-[10px] font-bold uppercase tracking-widest text-[#141414]/40 block mb-1">Nome do Cliente</label>
+                      <input
+                        type="text"
+                        placeholder="Ex: Maria Silva"
+                        className="text-xl font-bold bg-transparent border-none focus:ring-0 p-0 w-full placeholder:text-[#141414]/20"
+                        value={currentSale.clientName}
+                        onChange={e => setCurrentSale({ ...currentSale, clientName: e.target.value })}
+                        autoFocus
+                      />
+                    </div>
+                    <button 
+                      onClick={() => setCurrentSale(null)}
+                      className="p-2 hover:bg-red-50 text-red-500 rounded-full transition-colors"
+                    >
+                      <X className="w-6 h-6" />
+                    </button>
+                  </div>
+
+                  <div className="p-6 space-y-4">
+                    <div className="flex justify-between items-center">
+                      <h3 className="font-bold text-[#141414]/60 flex items-center gap-2">
+                        <ListOrdered className="w-4 h-4" />
+                        Itens da Venda
+                      </h3>
+                      <button
+                        onClick={() => addItemToSale(currentSale)}
+                        className="text-emerald-600 font-bold text-sm flex items-center gap-1 hover:underline"
+                      >
+                        <Plus className="w-4 h-4" /> Adicionar Item
+                      </button>
+                    </div>
+
+                    <div className="space-y-3">
+                      {currentSale.items.map((item, idx) => (
+                        <div key={item.id} className="grid grid-cols-12 gap-3 items-end p-4 bg-[#F9F9F7] rounded-2xl border border-[#141414]/5">
+                          <div className="col-span-12 md:col-span-4">
+                            <label className="text-[10px] font-bold uppercase tracking-widest text-[#141414]/40 block mb-1">Produto</label>
+                            <input
+                              type="text"
+                              placeholder="Nome do produto"
+                              className="w-full bg-white border border-[#141414]/10 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none"
+                              value={item.productName}
+                              onChange={e => updateItem(currentSale, item.id, { productName: e.target.value })}
+                            />
+                          </div>
+                          <div className="col-span-4 md:col-span-2">
+                            <label className="text-[10px] font-bold uppercase tracking-widest text-[#141414]/40 block mb-1">Qtd</label>
+                            <input
+                              type="number"
+                              step="0.001"
+                              className="w-full bg-white border border-[#141414]/10 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none"
+                              value={item.quantity || ''}
+                              onChange={e => updateItem(currentSale, item.id, { quantity: parseFloat(e.target.value) || 0 })}
+                            />
+                          </div>
+                          <div className="col-span-4 md:col-span-2">
+                            <label className="text-[10px] font-bold uppercase tracking-widest text-[#141414]/40 block mb-1">Unid</label>
+                            <select
+                              className="w-full bg-white border border-[#141414]/10 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none appearance-none"
+                              value={item.unit}
+                              onChange={e => updateItem(currentSale, item.id, { unit: e.target.value as 'kg' | 'un' })}
+                            >
+                              <option value="kg">kg</option>
+                              <option value="un">un</option>
+                            </select>
+                          </div>
+                          <div className="col-span-4 md:col-span-2">
+                            <label className="text-[10px] font-bold uppercase tracking-widest text-[#141414]/40 block mb-1">R$ / Unid</label>
+                            <input
+                              type="number"
+                              step="0.01"
+                              className="w-full bg-white border border-[#141414]/10 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none"
+                              value={item.unitPrice || ''}
+                              onChange={e => updateItem(currentSale, item.id, { unitPrice: parseFloat(e.target.value) || 0 })}
+                            />
+                          </div>
+                          <div className="col-span-12 md:col-span-2 flex items-center justify-between gap-2">
+                            <div className="text-right flex-1">
+                              <label className="text-[10px] font-bold uppercase tracking-widest text-[#141414]/40 block mb-1">Total</label>
+                              <p className="font-mono font-bold text-emerald-700">R$ {item.total.toFixed(2)}</p>
+                            </div>
+                            <button
+                              onClick={() => removeItem(currentSale, item.id)}
+                              className="p-2 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                            >
+                              <Trash2 className="w-5 h-5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {currentSale.items.length === 0 && (
+                      <p className="text-center py-8 text-[#141414]/30 italic text-sm">Nenhum item adicionado ainda.</p>
+                    )}
+                  </div>
+
+                  <div className="p-6 bg-[#141414] text-white">
+                    <div className="flex justify-between items-end mb-6">
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-widest opacity-50">Total da Venda</p>
+                        <p className="text-4xl font-mono font-bold">R$ {currentSale.total.toFixed(2)}</p>
+                      </div>
+                      <div className="text-right text-[10px] opacity-50 font-mono">
+                        {format(new Date(), "dd/MM/yyyy HH:mm")}
+                      </div>
+                    </div>
+
+                    <div className="space-y-3">
+                      <p className="text-[10px] font-bold uppercase tracking-widest opacity-50">Forma de Pagamento</p>
+                      <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
+                        {PAYMENT_METHODS.map(method => (
+                          <button
+                            key={method}
+                            onClick={() => closeSale(method)}
+                            disabled={currentSale.items.length === 0}
+                            className={cn(
+                              "px-3 py-3 rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all border border-white/10 hover:bg-white hover:text-[#141414] disabled:opacity-20 disabled:cursor-not-allowed",
+                              method === 'A Acertar' ? "border-amber-500/50 text-amber-500 hover:bg-amber-500 hover:text-white" : ""
+                            )}
+                          >
+                            {method}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Tab: Contas Fechadas */}
+          {activeTab === 'contas' && (
+            <div className="space-y-4">
+              <div className="flex justify-between items-center mb-2">
+                <h2 className="text-2xl font-bold tracking-tight">Vendas do Dia</h2>
+                <span className="bg-emerald-100 text-emerald-700 px-3 py-1 rounded-full text-xs font-bold">
+                  {sales.length} vendas
+                </span>
+              </div>
+
+              {sales.length === 0 ? (
+                <div className="text-center py-20 bg-white rounded-3xl border border-[#141414]/5">
+                  <Clock className="w-12 h-12 text-[#141414]/10 mx-auto mb-4" />
+                  <p className="text-[#141414]/40">Nenhuma venda registrada hoje.</p>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {[...sales].reverse().map(sale => (
+                    <div key={sale.id} className="bg-white rounded-3xl border border-[#141414]/5 shadow-sm overflow-hidden group">
+                      <div className="p-5 flex flex-wrap justify-between items-center gap-4">
+                        <div className="flex items-center gap-4">
+                          <div className={cn(
+                            "w-12 h-12 rounded-2xl flex items-center justify-center",
+                            sale.paymentMethod === 'A Acertar' ? "bg-amber-100 text-amber-600" : "bg-emerald-100 text-emerald-600"
+                          )}>
+                            <CheckCircle2 className="w-6 h-6" />
+                          </div>
+                          <div>
+                            <h4 className="font-bold text-lg">{sale.clientName || 'Cliente sem nome'}</h4>
+                            <p className="text-xs text-[#141414]/40 font-mono">
+                              {format(new Date(sale.closedAt || sale.createdAt), "HH:mm")} • {sale.paymentMethod}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-6">
+                          <div className="text-right">
+                            <p className="text-[10px] font-bold uppercase tracking-widest text-[#141414]/40">Total</p>
+                            <p className="text-xl font-mono font-bold">R$ {sale.total.toFixed(2)}</p>
+                          </div>
+                          <div className="flex gap-2">
+                            <button 
+                              onClick={() => setEditingSaleId(editingSaleId === sale.id ? null : sale.id)}
+                              className="p-2 hover:bg-[#141414]/5 rounded-xl transition-colors"
+                              title="Editar Venda"
+                            >
+                              <Edit2 className="w-5 h-5 text-[#141414]/60" />
+                            </button>
+                            <button 
+                              onClick={() => downloadReceipt(sale)}
+                              className="p-2 hover:bg-emerald-50 rounded-xl transition-colors"
+                              title="Baixar Nota"
+                            >
+                              <Download className="w-5 h-5 text-emerald-600" />
+                            </button>
+                            <button 
+                              onClick={() => {
+                                if(confirm('Excluir esta venda permanentemente?')) {
+                                  setSales(prev => prev.filter(s => s.id !== sale.id));
+                                }
+                              }}
+                              className="p-2 hover:bg-red-50 rounded-xl transition-colors"
+                              title="Excluir Venda"
+                            >
+                              <Trash2 className="w-5 h-5 text-red-500" />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Editing Section */}
+                      {editingSaleId === sale.id && (
+                        <div className="border-t border-[#141414]/5 bg-[#F9F9F7] overflow-hidden">
+                            <div className="p-6 space-y-4">
+                              <div className="flex justify-between items-center">
+                                <h5 className="text-sm font-bold uppercase tracking-widest text-[#141414]/40">Editar Itens</h5>
+                                <button 
+                                  onClick={() => addItemToSale(sale)}
+                                  className="text-xs font-bold text-emerald-600 flex items-center gap-1"
+                                >
+                                  <Plus className="w-3 h-3" /> Add Item
+                                </button>
+                              </div>
+                              <div className="space-y-2">
+                                {sale.items.map(item => (
+                                  <div key={item.id} className="grid grid-cols-12 gap-2 items-center bg-white p-3 rounded-xl border border-[#141414]/5">
+                                    <input
+                                      type="text"
+                                      className="col-span-4 text-xs font-bold border-none focus:ring-0 p-1"
+                                      value={item.productName}
+                                      onChange={e => updateItem(sale, item.id, { productName: e.target.value })}
+                                    />
+                                    <input
+                                      type="number"
+                                      className="col-span-2 text-xs border-none focus:ring-0 p-1 text-center"
+                                      value={item.quantity}
+                                      onChange={e => updateItem(sale, item.id, { quantity: parseFloat(e.target.value) || 0 })}
+                                    />
+                                    <select
+                                      className="col-span-2 text-[10px] border-none focus:ring-0 p-1 bg-transparent"
+                                      value={item.unit}
+                                      onChange={e => updateItem(sale, item.id, { unit: e.target.value as 'kg' | 'un' })}
+                                    >
+                                      <option value="kg">kg</option>
+                                      <option value="un">un</option>
+                                    </select>
+                                    <input
+                                      type="number"
+                                      className="col-span-2 text-xs border-none focus:ring-0 p-1 text-right"
+                                      value={item.unitPrice}
+                                      onChange={e => updateItem(sale, item.id, { unitPrice: parseFloat(e.target.value) || 0 })}
+                                    />
+                                    <button 
+                                      onClick={() => removeItem(sale, item.id)}
+                                      className="col-span-2 flex justify-center text-red-400"
+                                    >
+                                      <Trash2 className="w-4 h-4" />
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                              <div className="flex justify-between items-center pt-4">
+                                <div className="flex gap-2">
+                                  {PAYMENT_METHODS.map(m => (
+                                    <button
+                                      key={m}
+                                      onClick={() => setSales(prev => prev.map(s => s.id === sale.id ? { ...s, paymentMethod: m } : s))}
+                                      className={cn(
+                                        "px-2 py-1 rounded-lg text-[10px] font-bold border transition-colors",
+                                        sale.paymentMethod === m ? "bg-[#141414] text-white border-[#141414]" : "bg-white text-[#141414]/60 border-[#141414]/10"
+                                      )}
+                                    >
+                                      {m}
+                                    </button>
+                                  ))}
+                                </div>
+                                <button 
+                                  onClick={() => setEditingSaleId(null)}
+                                  className="bg-emerald-600 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2"
+                                >
+                                  <Save className="w-4 h-4" /> Salvar Alterações
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      {/* Hidden Receipt Template for Export */}
+                      <div className="hidden">
+                        <div 
+                          id={`receipt-${sale.id}`}
+                          className="w-[400px] p-8 bg-white font-mono text-[#141414]"
+                        >
+                          <div className="text-center border-b-2 border-dashed border-[#141414] pb-4 mb-4">
+                            <h2 className="text-xl font-bold uppercase tracking-widest">Feira Gestor</h2>
+                            <p className="text-xs opacity-60">COMPROVANTE DE VENDA</p>
+                            <p className="text-[10px] mt-2">
+                              DATA: {format(new Date(sale.closedAt || sale.createdAt), "dd/MM/yyyy HH:mm")}
+                            </p>
+                          </div>
+                          
+                          <div className="mb-4">
+                            <p className="text-xs font-bold">CLIENTE: {sale.clientName || 'CONSUMIDOR'}</p>
+                          </div>
+
+                          <table className="w-full text-[10px] mb-4">
+                            <thead className="border-b border-[#141414]/20">
+                              <tr>
+                                <th className="text-left py-1">PRODUTO</th>
+                                <th className="text-center py-1">QTD</th>
+                                <th className="text-right py-1">UNID</th>
+                                <th className="text-right py-1">TOTAL</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {sale.items.map(item => (
+                                <tr key={item.id} className="border-b border-[#141414]/5">
+                                  <td className="py-1 uppercase">{item.productName || 'ITEM'}</td>
+                                  <td className="py-1 text-center">{item.quantity} {item.unit}</td>
+                                  <td className="py-1 text-right">R$ {item.unitPrice.toFixed(2)}</td>
+                                  <td className="py-1 text-right font-bold">R$ {item.total.toFixed(2)}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+
+                          <div className="border-t-2 border-dashed border-[#141414] pt-4">
+                            <div className="flex justify-between items-center mb-1">
+                              <span className="text-xs font-bold">TOTAL GERAL</span>
+                              <span className="text-lg font-bold">R$ {sale.total.toFixed(2)}</span>
+                            </div>
+                            <div className="flex justify-between items-center">
+                              <span className="text-[10px] opacity-60">PAGAMENTO</span>
+                              <span className="text-[10px] font-bold uppercase">{sale.paymentMethod}</span>
+                            </div>
+                          </div>
+
+                          <div className="mt-8 text-center opacity-40 text-[8px]">
+                            Obrigado pela preferência!
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Tab: Fechamento */}
+          {activeTab === 'fechamento' && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="bg-white p-6 rounded-3xl border border-[#141414]/5 shadow-sm">
+                  <p className="text-[10px] font-bold uppercase tracking-widest text-[#141414]/40 mb-1">Total Recebido</p>
+                  <p className="text-3xl font-mono font-bold text-emerald-600">R$ {stats.totalReceived.toFixed(2)}</p>
+                </div>
+                <div className="bg-white p-6 rounded-3xl border border-[#141414]/5 shadow-sm">
+                  <p className="text-[10px] font-bold uppercase tracking-widest text-[#141414]/40 mb-1">A Acertar</p>
+                  <p className="text-3xl font-mono font-bold text-amber-600">R$ {stats.totalToSettle.toFixed(2)}</p>
+                </div>
+                <div className="bg-[#141414] p-6 rounded-3xl shadow-lg">
+                  <p className="text-[10px] font-bold uppercase tracking-widest text-white/40 mb-1">Total Geral</p>
+                  <p className="text-3xl font-mono font-bold text-white">R$ {stats.grandTotal.toFixed(2)}</p>
+                </div>
+              </div>
+
+              <div className="bg-white rounded-3xl border border-[#141414]/5 shadow-sm overflow-hidden">
+                <div className="p-6 border-b border-[#141414]/5">
+                  <h3 className="font-bold flex items-center gap-2">
+                    <PieChart className="w-5 h-5 text-emerald-600" />
+                    Resumo por Pagamento
+                  </h3>
+                </div>
+                <div className="p-6 space-y-4">
+                  {PAYMENT_METHODS.map(method => (
+                    <div key={method} className="flex justify-between items-center">
+                      <span className="text-sm font-medium text-[#141414]/60">{method}</span>
+                      <div className="flex items-center gap-4 flex-1 max-w-[200px] ml-4">
+                        <div className="h-2 bg-[#F5F5F0] rounded-full flex-1 overflow-hidden">
+                          <div 
+                            style={{ width: `${(stats.totalsByMethod[method] / (stats.grandTotal || 1)) * 100}%` }}
+                            className={cn(
+                              "h-full rounded-full",
+                              method === 'A Acertar' ? "bg-amber-500" : "bg-emerald-500"
+                            )}
+                          />
+                        </div>
+                        <span className="text-sm font-mono font-bold min-w-[80px] text-right">
+                          R$ {stats.totalsByMethod[method].toFixed(2)}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Highlight: A Acertar */}
+              <div className="space-y-4">
+                <h3 className="font-bold flex items-center gap-2 text-amber-700">
+                  <AlertCircle className="w-5 h-5" />
+                  Contas Pendentes (A Acertar)
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {sales.filter(s => s.paymentMethod === 'A Acertar').map(sale => (
+                    <div key={sale.id} className="bg-amber-50 border border-amber-200 p-4 rounded-2xl flex justify-between items-center">
+                      <div>
+                        <p className="font-bold text-amber-900">{sale.clientName || 'Cliente'}</p>
+                        <p className="text-xs text-amber-700/60 font-mono">
+                          {format(new Date(sale.closedAt || sale.createdAt), "dd/MM HH:mm")}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-4">
+                        <p className="font-mono font-bold text-amber-900">R$ {sale.total.toFixed(2)}</p>
+                        <button 
+                          onClick={() => downloadReceipt(sale)}
+                          className="p-2 bg-white rounded-xl text-amber-600 shadow-sm hover:shadow-md transition-all"
+                        >
+                          <Download className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                  {sales.filter(s => s.paymentMethod === 'A Acertar').length === 0 && (
+                    <p className="text-sm text-[#141414]/40 italic col-span-2 text-center py-8">Nenhuma conta pendente.</p>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Tab: Produtos */}
+          {activeTab === 'produtos' && (
+            <div className="space-y-4">
+              <div className="bg-white rounded-3xl border border-[#141414]/5 shadow-sm overflow-hidden">
+                <div className="p-6 border-b border-[#141414]/5 bg-emerald-50/30">
+                  <h3 className="font-bold flex items-center gap-2">
+                    <Package className="w-5 h-5 text-emerald-600" />
+                    Resumo de Produtos Vendidos
+                  </h3>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left">
+                    <thead>
+                      <tr className="text-[10px] font-bold uppercase tracking-widest text-[#141414]/40 border-b border-[#141414]/5">
+                        <th className="px-6 py-4">Produto</th>
+                        <th className="px-6 py-4 text-center">Peso (kg)</th>
+                        <th className="px-6 py-4 text-center">Qtd (un)</th>
+                        <th className="px-6 py-4 text-right">Total (R$)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#141414]/5">
+                      {productStats.map(([name, data]) => (
+                        <tr key={name} className="hover:bg-[#F9F9F7] transition-colors">
+                          <td className="px-6 py-4 font-bold uppercase text-sm">{name}</td>
+                          <td className="px-6 py-4 text-center font-mono text-sm">{data.weight > 0 ? data.weight.toFixed(3) : '-'}</td>
+                          <td className="px-6 py-4 text-center font-mono text-sm">{data.unit > 0 ? data.unit : '-'}</td>
+                          <td className="px-6 py-4 text-right font-mono font-bold text-emerald-700">R$ {data.total.toFixed(2)}</td>
+                        </tr>
+                      ))}
+                      {productStats.length === 0 && (
+                        <tr>
+                          <td colSpan={4} className="px-6 py-12 text-center text-[#141414]/30 italic">Nenhum produto vendido ainda.</td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Tab: Backup */}
+          {activeTab === 'backup' && (
+            <div className="space-y-6">
+              <div className="bg-white rounded-3xl border border-[#141414]/5 shadow-sm p-8 text-center">
+                <Settings className="w-16 h-16 text-[#141414]/10 mx-auto mb-4" />
+                <h3 className="text-xl font-bold mb-2">Configurações e Backup</h3>
+                <p className="text-[#141414]/50 text-sm mb-8 max-w-md mx-auto">
+                  Salve os dados do dia para segurança ou carregue um backup anterior para visualizar o histórico.
+                </p>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-lg mx-auto">
+                  <button
+                    onClick={handleBackup}
+                    className="flex items-center justify-center gap-3 bg-[#141414] text-white px-6 py-4 rounded-2xl font-bold hover:bg-[#222] transition-all active:scale-95"
+                  >
+                    <Save className="w-5 h-5" />
+                    Salvar Backup (.json)
+                  </button>
+                  
+                  <label className="flex items-center justify-center gap-3 bg-white border-2 border-[#141414] text-[#141414] px-6 py-4 rounded-2xl font-bold hover:bg-[#F5F5F0] transition-all active:scale-95 cursor-pointer">
+                    <Upload className="w-5 h-5" />
+                    Carregar Backup
+                    <input type="file" accept=".json" className="hidden" onChange={handleRestore} />
+                  </label>
+                </div>
+
+                <div className="mt-12 pt-8 border-t border-[#141414]/5">
+                  <button
+                    onClick={() => {
+                      if(confirm('Isso apagará TODAS as vendas do dia. Tem certeza?')) {
+                        setSales([]);
+                        localStorage.removeItem('feira_gestor_data');
+                      }
+                    }}
+                    className="text-red-500 text-xs font-bold uppercase tracking-widest hover:underline"
+                  >
+                    Limpar todos os dados do dia
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+      </main>
+
+      {/* Navigation Bar */}
+      <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-[#141414]/10 px-4 py-3 z-20 shadow-[0_-4px_20px_rgba(0,0,0,0.05)]">
+        <div className="max-w-4xl mx-auto flex justify-between items-center">
+          <NavButton 
+            active={activeTab === 'venda'} 
+            onClick={() => setActiveTab('venda')} 
+            icon={<ShoppingBag className="w-5 h-5" />} 
+            label="Venda" 
+          />
+          <NavButton 
+            active={activeTab === 'contas'} 
+            onClick={() => setActiveTab('contas')} 
+            icon={<ListOrdered className="w-5 h-5" />} 
+            label="Contas" 
+          />
+          <NavButton 
+            active={activeTab === 'fechamento'} 
+            onClick={() => setActiveTab('fechamento')} 
+            icon={<PieChart className="w-5 h-5" />} 
+            label="Caixa" 
+          />
+          <NavButton 
+            active={activeTab === 'produtos'} 
+            onClick={() => setActiveTab('produtos')} 
+            icon={<Package className="w-5 h-5" />} 
+            label="Produtos" 
+          />
+          <NavButton 
+            active={activeTab === 'backup'} 
+            onClick={() => setActiveTab('backup')} 
+            icon={<Settings className="w-5 h-5" />} 
+            label="Ajustes" 
+          />
+        </div>
+      </nav>
+    </div>
+  );
+}
+
+function NavButton({ active, onClick, icon, label }: { active: boolean, onClick: () => void, icon: React.ReactNode, label: string }) {
+  return (
+    <button
+      onClick={onClick}
+      className={cn(
+        "flex flex-col items-center gap-1 px-3 py-1 rounded-xl transition-all",
+        active ? "text-emerald-600" : "text-[#141414]/40 hover:text-[#141414]/60"
+      )}
+    >
+      <div className={cn(
+        "p-2 rounded-xl transition-all",
+        active ? "bg-emerald-50" : "bg-transparent"
+      )}>
+        {icon}
+      </div>
+      <span className="text-[10px] font-bold uppercase tracking-wider">{label}</span>
+    </button>
+  );
+}

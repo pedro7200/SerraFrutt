@@ -1,0 +1,5 @@
+{
+  "name": "SerraFrutt",
+  "description": "Aplicativo para organização de vendas em feiras, com controle de itens, fechamento de caixa, resumo de produtos e backup.",
+  "requestFramePermissions": []
+}

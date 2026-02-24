@@ -1,0 +1,25 @@
+export type PaymentMethod = 'Cartão de Crédito' | 'Cartão de Débito' | 'Pix' | 'Dinheiro' | 'A Acertar';
+
+export interface SaleItem {
+  id: string;
+  productName: string;
+  quantity: number;
+  unit: 'kg' | 'un';
+  unitPrice: number;
+  total: number;
+}
+
+export interface Sale {
+  id: string;
+  clientName: string;
+  items: SaleItem[];
+  total: number;
+  paymentMethod?: PaymentMethod;
+  status: 'open' | 'closed';
+  createdAt: string; // ISO string
+  closedAt?: string; // ISO string
+}
+
+export interface AppData {
+  sales: Sale[];
+}
