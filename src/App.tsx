@@ -60,6 +60,9 @@ export default function App() {
   const [modalTargetSaleId, setModalTargetSaleId] = useState<string | null>(null);
   const [modalTargetItemId, setModalTargetItemId] = useState<string | null>(null);
   
+  // Search for the catalog tab
+  const [catalogSearch, setCatalogSearch] = useState('');
+  
   // Receipt ref for generation
   const receiptRef = useRef<HTMLDivElement>(null);
 
@@ -110,6 +113,20 @@ export default function App() {
     }
   }, [currentSale?.items.length]);
 
+  // Auto-focus logic for new registered products
+  useEffect(() => {
+    if (registeredProducts.length > 0) {
+      const lastProduct = registeredProducts[registeredProducts.length - 1];
+      if (lastProduct.name === '' && lastProduct.price === 0) {
+        // We need a small delay because it might be sorting
+        setTimeout(() => {
+          const input = document.querySelector(`[data-product-input="${lastProduct.id}"]`) as HTMLInputElement;
+          if (input) input.focus();
+        }, 100);
+      }
+    }
+  }, [registeredProducts.length]);
+
   const handleOpenSale = () => {
     const newSale: Sale = {
       id: generateId(),
@@ -142,6 +159,12 @@ export default function App() {
         unitPrice: product.price,
         unit: product.unit
       });
+      
+      // Focus the quantity input after selection
+      setTimeout(() => {
+        const qtyInput = document.querySelector(`[data-item-qty="${modalTargetItemId}"]`) as HTMLInputElement;
+        if (qtyInput) qtyInput.focus();
+      }, 50);
     }
     setIsProductModalOpen(false);
     setModalTargetSaleId(null);
@@ -196,6 +219,12 @@ export default function App() {
       setRegisteredProducts(registeredProducts.filter(p => p.id !== id));
     }
   };
+
+  const sortedAndFilteredCatalog = useMemo(() => {
+    return registeredProducts
+      .filter(p => p.name.toLowerCase().includes(catalogSearch.toLowerCase()))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [registeredProducts, catalogSearch]);
 
   const addItemToSale = (saleId: string) => {
     const newItem: SaleItem = {
@@ -631,6 +660,7 @@ export default function App() {
                                 addItemToSale(currentSale.id);
                               }
                             }}
+                            data-item-qty={item.id}
                           />
                         </div>
                         <div className="col-span-4 md:col-span-2">
@@ -838,6 +868,7 @@ export default function App() {
                                     className="col-span-2 text-xs border-none focus:ring-0 p-1 text-center"
                                     value={item.quantity}
                                     onChange={e => updateItem(sale.id, item.id, { quantity: parseFloat(e.target.value) || 0 })}
+                                    data-item-qty={item.id}
                                   />
                                   <select
                                     className="col-span-2 text-[10px] border-none focus:ring-0 p-1 bg-transparent"
@@ -1039,29 +1070,41 @@ export default function App() {
 
         {activeTab === 'cadastro_produtos' && (
           <div className="space-y-6">
-            <div className="flex justify-between items-center">
+            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
               <div>
                 <h2 className="text-2xl font-bold tracking-tight">Cadastro de Produtos</h2>
                 <p className="text-sm text-[#141414]/40">Gerencie seu catálogo de produtos e preços.</p>
               </div>
-              <div className="flex gap-2">
-                <button
-                  onClick={handleProductBackup}
-                  className="p-2 bg-white border border-[#141414]/10 rounded-xl text-[#141414]/60 hover:bg-[#F9F9F7] transition-all"
-                  title="Backup de Produtos"
-                >
-                  <Download className="w-5 h-5" />
-                </button>
-                <label className="p-2 bg-white border border-[#141414]/10 rounded-xl text-[#141414]/60 hover:bg-[#F9F9F7] transition-all cursor-pointer" title="Restaurar Produtos">
-                  <Upload className="w-5 h-5" />
-                  <input type="file" accept=".json" className="hidden" onChange={handleProductRestore} />
-                </label>
-                <button
-                  onClick={addRegisteredProduct}
-                  className="bg-emerald-600 text-white px-4 py-2 rounded-xl font-bold text-sm flex items-center gap-2 shadow-lg shadow-emerald-600/20 hover:bg-emerald-700 transition-all"
-                >
-                  <Plus className="w-4 h-4" /> Novo Produto
-                </button>
+              <div className="flex flex-wrap gap-2 w-full md:w-auto">
+                <div className="relative flex-1 md:w-64">
+                  <Package className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#141414]/30" />
+                  <input
+                    type="text"
+                    placeholder="Pesquisar no catálogo..."
+                    className="w-full pl-9 pr-4 py-2 bg-white border border-[#141414]/10 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none"
+                    value={catalogSearch}
+                    onChange={e => setCatalogSearch(e.target.value)}
+                  />
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    onClick={handleProductBackup}
+                    className="p-2 bg-white border border-[#141414]/10 rounded-xl text-[#141414]/60 hover:bg-[#F9F9F7] transition-all"
+                    title="Backup de Produtos"
+                  >
+                    <Download className="w-5 h-5" />
+                  </button>
+                  <label className="p-2 bg-white border border-[#141414]/10 rounded-xl text-[#141414]/60 hover:bg-[#F9F9F7] transition-all cursor-pointer" title="Restaurar Produtos">
+                    <Upload className="w-5 h-5" />
+                    <input type="file" accept=".json" className="hidden" onChange={handleProductRestore} />
+                  </label>
+                  <button
+                    onClick={addRegisteredProduct}
+                    className="bg-emerald-600 text-white px-4 py-2 rounded-xl font-bold text-sm flex items-center gap-2 shadow-lg shadow-emerald-600/20 hover:bg-emerald-700 transition-all"
+                  >
+                    <Plus className="w-4 h-4" /> Novo Produto
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -1077,7 +1120,7 @@ export default function App() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#141414]/5">
-                    {registeredProducts.map((product) => (
+                    {sortedAndFilteredCatalog.map((product) => (
                       <tr key={product.id} className="hover:bg-[#F9F9F7] transition-colors">
                         <td className="px-6 py-3">
                           <input
@@ -1086,6 +1129,7 @@ export default function App() {
                             value={product.name}
                             onChange={e => updateRegisteredProduct(product.id, { name: e.target.value })}
                             placeholder="Nome do produto"
+                            data-product-input={product.id}
                           />
                         </td>
                         <td className="px-6 py-3">
@@ -1105,6 +1149,12 @@ export default function App() {
                             className="w-24 bg-transparent border-none focus:ring-0 font-mono p-0"
                             value={product.price || ''}
                             onChange={e => updateRegisteredProduct(product.id, { price: parseFloat(e.target.value) || 0 })}
+                            onKeyDown={e => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                addRegisteredProduct();
+                              }
+                            }}
                             placeholder="0.00"
                           />
                         </td>
@@ -1246,7 +1296,9 @@ function ProductSelectionModal({
   const inputRef = useRef<HTMLInputElement>(null);
 
   const filteredProducts = useMemo(() => {
-    return products.filter(p => p.name.toLowerCase().includes(search.toLowerCase()));
+    return products
+      .filter(p => p.name.toLowerCase().includes(search.toLowerCase()))
+      .sort((a, b) => a.name.localeCompare(b.name));
   }, [products, search]);
 
   useEffect(() => {
