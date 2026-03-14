@@ -20,6 +20,14 @@ export interface Sale {
   closedAt?: string; // ISO string
 }
 
+export interface RegisteredProduct {
+  id: string;
+  name: string;
+  price: number;
+  unit: 'kg' | 'un';
+}
+
 export interface AppData {
   sales: Sale[];
+  registeredProducts?: RegisteredProduct[];
 }

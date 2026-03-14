@@ -29,7 +29,7 @@ import { ptBR } from 'date-fns/locale/pt-BR';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { cn } from './lib/utils';
-import { Sale, SaleItem, PaymentMethod, AppData } from './types';
+import { Sale, SaleItem, PaymentMethod, AppData, RegisteredProduct } from './types';
 
 const PAYMENT_METHODS: PaymentMethod[] = [
   'Cartão de Crédito',
@@ -48,11 +48,17 @@ const generateId = () => {
 };
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<'venda' | 'contas' | 'fechamento' | 'produtos' | 'backup'>('venda');
+  const [activeTab, setActiveTab] = useState<'venda' | 'contas' | 'fechamento' | 'produtos' | 'cadastro_produtos' | 'backup'>('venda');
   const [sales, setSales] = useState<Sale[]>([]);
+  const [registeredProducts, setRegisteredProducts] = useState<RegisteredProduct[]>([]);
   const [currentSale, setCurrentSale] = useState<Sale | null>(null);
   const [editingSaleId, setEditingSaleId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Modal for product selection
+  const [isProductModalOpen, setIsProductModalOpen] = useState(false);
+  const [modalTargetSaleId, setModalTargetSaleId] = useState<string | null>(null);
+  const [modalTargetItemId, setModalTargetItemId] = useState<string | null>(null);
   
   // Receipt ref for generation
   const receiptRef = useRef<HTMLDivElement>(null);
@@ -64,6 +70,11 @@ export default function App() {
       if (savedData) {
         const parsed = JSON.parse(savedData);
         setSales(parsed.sales || []);
+      }
+      
+      const savedProducts = localStorage.getItem('feira_gestor_products');
+      if (savedProducts) {
+        setRegisteredProducts(JSON.parse(savedProducts));
       }
     } catch (e) {
       console.error("Error loading data", e);
@@ -78,6 +89,14 @@ export default function App() {
       console.error("Error saving data", e);
     }
   }, [sales]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('feira_gestor_products', JSON.stringify(registeredProducts));
+    } catch (e) {
+      console.error("Error saving products", e);
+    }
+  }, [registeredProducts]);
 
   // Auto-focus logic for new items
   useEffect(() => {
@@ -108,6 +127,74 @@ export default function App() {
       createdAt: new Date().toISOString(),
     };
     setCurrentSale(newSale);
+  };
+
+  const openProductModal = (saleId: string, itemId: string) => {
+    setModalTargetSaleId(saleId);
+    setModalTargetItemId(itemId);
+    setIsProductModalOpen(true);
+  };
+
+  const handleSelectProduct = (product: RegisteredProduct) => {
+    if (modalTargetSaleId && modalTargetItemId) {
+      updateItem(modalTargetSaleId, modalTargetItemId, {
+        productName: product.name,
+        unitPrice: product.price,
+        unit: product.unit
+      });
+    }
+    setIsProductModalOpen(false);
+    setModalTargetSaleId(null);
+    setModalTargetItemId(null);
+  };
+
+  const handleProductBackup = () => {
+    const data = JSON.stringify(registeredProducts, null, 2);
+    const blob = new Blob([data], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `produtos-serrafrutt-${format(new Date(), 'yyyy-MM-dd')}.json`;
+    link.click();
+  };
+
+  const handleProductRestore = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      try {
+        const parsed = JSON.parse(event.target?.result as string);
+        if (Array.isArray(parsed)) {
+          setRegisteredProducts(parsed);
+          alert('Produtos restaurados com sucesso!');
+        }
+      } catch (err) {
+        alert('Erro ao restaurar produtos. Arquivo inválido.');
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const addRegisteredProduct = () => {
+    const newProduct: RegisteredProduct = {
+      id: generateId(),
+      name: '',
+      price: 0,
+      unit: 'kg'
+    };
+    setRegisteredProducts([...registeredProducts, newProduct]);
+  };
+
+  const updateRegisteredProduct = (id: string, updates: Partial<RegisteredProduct>) => {
+    setRegisteredProducts(registeredProducts.map(p => p.id === id ? { ...p, ...updates } : p));
+  };
+
+  const deleteRegisteredProduct = (id: string) => {
+    if (confirm('Excluir este produto permanentemente?')) {
+      setRegisteredProducts(registeredProducts.filter(p => p.id !== id));
+    }
   };
 
   const addItemToSale = (saleId: string) => {
@@ -517,13 +604,14 @@ export default function App() {
                           <input
                             type="text"
                             placeholder="Nome do produto"
-                            className="w-full bg-white border border-[#141414]/10 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none"
+                            className="w-full bg-white border border-[#141414]/10 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none cursor-pointer"
                             value={item.productName}
-                            onChange={e => updateItem(currentSale.id, item.id, { productName: e.target.value })}
+                            readOnly
+                            onClick={() => openProductModal(currentSale.id, item.id)}
                             onKeyDown={e => {
                               if (e.key === 'Enter') {
                                 e.preventDefault();
-                                addItemToSale(currentSale.id);
+                                openProductModal(currentSale.id, item.id);
                               }
                             }}
                             data-item-input={item.id}
@@ -734,9 +822,16 @@ export default function App() {
                                 <div key={item.id} className="grid grid-cols-12 gap-2 items-center bg-white p-3 rounded-xl border border-[#141414]/5">
                                   <input
                                     type="text"
-                                    className="col-span-4 text-xs font-bold border-none focus:ring-0 p-1"
+                                    className="col-span-4 text-xs font-bold border-none focus:ring-0 p-1 cursor-pointer"
                                     value={item.productName}
-                                    onChange={e => updateItem(sale.id, item.id, { productName: e.target.value })}
+                                    readOnly
+                                    onClick={() => openProductModal(sale.id, item.id)}
+                                    onKeyDown={e => {
+                                      if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        openProductModal(sale.id, item.id);
+                                      }
+                                    }}
                                   />
                                   <input
                                     type="number"
@@ -942,6 +1037,99 @@ export default function App() {
           </div>
         )}
 
+        {activeTab === 'cadastro_produtos' && (
+          <div className="space-y-6">
+            <div className="flex justify-between items-center">
+              <div>
+                <h2 className="text-2xl font-bold tracking-tight">Cadastro de Produtos</h2>
+                <p className="text-sm text-[#141414]/40">Gerencie seu catálogo de produtos e preços.</p>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  onClick={handleProductBackup}
+                  className="p-2 bg-white border border-[#141414]/10 rounded-xl text-[#141414]/60 hover:bg-[#F9F9F7] transition-all"
+                  title="Backup de Produtos"
+                >
+                  <Download className="w-5 h-5" />
+                </button>
+                <label className="p-2 bg-white border border-[#141414]/10 rounded-xl text-[#141414]/60 hover:bg-[#F9F9F7] transition-all cursor-pointer" title="Restaurar Produtos">
+                  <Upload className="w-5 h-5" />
+                  <input type="file" accept=".json" className="hidden" onChange={handleProductRestore} />
+                </label>
+                <button
+                  onClick={addRegisteredProduct}
+                  className="bg-emerald-600 text-white px-4 py-2 rounded-xl font-bold text-sm flex items-center gap-2 shadow-lg shadow-emerald-600/20 hover:bg-emerald-700 transition-all"
+                >
+                  <Plus className="w-4 h-4" /> Novo Produto
+                </button>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-3xl border border-[#141414]/5 shadow-sm overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left">
+                  <thead>
+                    <tr className="text-[10px] font-bold uppercase tracking-widest text-[#141414]/40 border-b border-[#141414]/5">
+                      <th className="px-6 py-4">Produto</th>
+                      <th className="px-6 py-4">Unidade</th>
+                      <th className="px-6 py-4">Preço (R$)</th>
+                      <th className="px-6 py-4 text-right">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#141414]/5">
+                    {registeredProducts.map((product) => (
+                      <tr key={product.id} className="hover:bg-[#F9F9F7] transition-colors">
+                        <td className="px-6 py-3">
+                          <input
+                            type="text"
+                            className="w-full bg-transparent border-none focus:ring-0 font-bold p-0"
+                            value={product.name}
+                            onChange={e => updateRegisteredProduct(product.id, { name: e.target.value })}
+                            placeholder="Nome do produto"
+                          />
+                        </td>
+                        <td className="px-6 py-3">
+                          <select
+                            className="bg-transparent border-none focus:ring-0 text-sm p-0 appearance-none"
+                            value={product.unit}
+                            onChange={e => updateRegisteredProduct(product.id, { unit: e.target.value as 'kg' | 'un' })}
+                          >
+                            <option value="kg">Quilo (kg)</option>
+                            <option value="un">Unidade (un)</option>
+                          </select>
+                        </td>
+                        <td className="px-6 py-3">
+                          <input
+                            type="number"
+                            step="0.01"
+                            className="w-24 bg-transparent border-none focus:ring-0 font-mono p-0"
+                            value={product.price || ''}
+                            onChange={e => updateRegisteredProduct(product.id, { price: parseFloat(e.target.value) || 0 })}
+                            placeholder="0.00"
+                          />
+                        </td>
+                        <td className="px-6 py-3 text-right">
+                          <button
+                            onClick={() => deleteRegisteredProduct(product.id)}
+                            className="p-2 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                    {registeredProducts.length === 0 && (
+                      <tr>
+                        <td colSpan={4} className="px-6 py-12 text-center text-[#141414]/30 italic">Nenhum produto cadastrado.</td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
         {activeTab === 'backup' && (
           <div className="space-y-6">
             <div className="bg-white rounded-3xl border border-[#141414]/5 shadow-sm p-8 text-center">
@@ -1018,6 +1206,12 @@ export default function App() {
             label="Produtos" 
           />
           <NavButton 
+            active={activeTab === 'cadastro_produtos'} 
+            onClick={() => setActiveTab('cadastro_produtos')} 
+            icon={<Package className="w-5 h-5" />} 
+            label="Catálogo" 
+          />
+          <NavButton 
             active={activeTab === 'backup'} 
             onClick={() => setActiveTab('backup')} 
             icon={<Settings className="w-5 h-5" />} 
@@ -1025,6 +1219,107 @@ export default function App() {
           />
         </div>
       </nav>
+
+      <ProductSelectionModal
+        isOpen={isProductModalOpen}
+        onClose={() => setIsProductModalOpen(false)}
+        products={registeredProducts}
+        onSelect={handleSelectProduct}
+      />
+    </div>
+  );
+}
+
+function ProductSelectionModal({ 
+  isOpen, 
+  onClose, 
+  products, 
+  onSelect 
+}: { 
+  isOpen: boolean, 
+  onClose: () => void, 
+  products: RegisteredProduct[], 
+  onSelect: (product: RegisteredProduct) => void 
+}) {
+  const [search, setSearch] = useState('');
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const filteredProducts = useMemo(() => {
+    return products.filter(p => p.name.toLowerCase().includes(search.toLowerCase()));
+  }, [products, search]);
+
+  useEffect(() => {
+    if (isOpen) {
+      setSearch('');
+      setSelectedIndex(0);
+      setTimeout(() => inputRef.current?.focus(), 100);
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    setSelectedIndex(0);
+  }, [filteredProducts]);
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setSelectedIndex(prev => Math.min(prev + 1, filteredProducts.length - 1));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setSelectedIndex(prev => Math.max(prev - 1, 0));
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (filteredProducts[selectedIndex]) {
+        onSelect(filteredProducts[selectedIndex]);
+      }
+    } else if (e.key === 'Escape') {
+      onClose();
+    }
+  };
+
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#141414]/40 backdrop-blur-sm">
+      <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh]">
+        <div className="p-4 border-b border-[#141414]/5 flex items-center gap-3">
+          <Package className="w-5 h-5 text-emerald-600" />
+          <input
+            ref={inputRef}
+            type="text"
+            placeholder="Pesquisar produto..."
+            className="flex-1 bg-transparent border-none focus:ring-0 text-lg font-bold outline-none"
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            onKeyDown={handleKeyDown}
+          />
+          <button onClick={onClose} className="p-2 hover:bg-[#141414]/5 rounded-xl">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+        <div className="flex-1 overflow-y-auto p-2">
+          {filteredProducts.map((product, index) => (
+            <button
+              key={product.id}
+              onClick={() => onSelect(product)}
+              className={cn(
+                "w-full flex justify-between items-center p-4 rounded-2xl transition-all text-left",
+                index === selectedIndex ? "bg-emerald-50 text-emerald-700" : "hover:bg-[#F9F9F7]"
+              )}
+            >
+              <div>
+                <p className="font-bold">{product.name}</p>
+                <p className="text-xs opacity-60 uppercase tracking-widest">{product.unit}</p>
+              </div>
+              <p className="font-mono font-bold">R$ {product.price.toFixed(2)}</p>
+            </button>
+          ))}
+          {filteredProducts.length === 0 && (
+            <p className="text-center py-8 text-[#141414]/30 italic">Nenhum produto encontrado.</p>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
