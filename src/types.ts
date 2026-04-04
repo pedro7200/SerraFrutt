@@ -40,4 +40,5 @@ export interface AppData {
   sales: Sale[];
   registeredProducts?: RegisteredProduct[];
   registeredCustomers?: RegisteredCustomer[];
+  pixKey?: string;
 }

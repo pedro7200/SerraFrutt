@@ -86,6 +86,7 @@ export default function App() {
   const [isCustomerFormOpen, setIsCustomerFormOpen] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState<RegisteredCustomer | null>(null);
   const [expandedCustomerId, setExpandedCustomerId] = useState<string | null>(null);
+  const [pixKey, setPixKey] = useState<string>('');
   
   // Receipt ref for generation
   const receiptRef = useRef<HTMLDivElement>(null);
@@ -107,6 +108,11 @@ export default function App() {
       const savedCustomers = localStorage.getItem('feira_gestor_customers');
       if (savedCustomers) {
         setRegisteredCustomers(JSON.parse(savedCustomers));
+      }
+
+      const savedPixKey = localStorage.getItem('serrafrutt_pix_key');
+      if (savedPixKey) {
+        setPixKey(savedPixKey);
       }
     } catch (e) {
       console.error("Error loading data", e);
@@ -137,6 +143,14 @@ export default function App() {
       console.error("Error saving customers", e);
     }
   }, [registeredCustomers]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('serrafrutt_pix_key', pixKey);
+    } catch (e) {
+      console.error("Error saving pix key", e);
+    }
+  }, [pixKey]);
 
   // Auto-focus logic for new items
   useEffect(() => {
@@ -526,6 +540,14 @@ export default function App() {
     doc.setFontSize(8);
     doc.text('Obrigado pela preferência!', 105, finalY + 30, { align: 'center' });
 
+    if (pixKey) {
+      doc.setFontSize(10);
+      doc.setFont('helvetica', 'bold');
+      doc.text('CHAVE PIX:', 105, finalY + 40, { align: 'center' });
+      doc.setFont('helvetica', 'normal');
+      doc.text(pixKey, 105, finalY + 46, { align: 'center' });
+    }
+
     return doc;
   };
 
@@ -658,7 +680,7 @@ export default function App() {
   };
 
   const handleBackup = () => {
-    const data = JSON.stringify({ sales });
+    const data = JSON.stringify({ sales, pixKey });
     const blob = new Blob([data], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -676,6 +698,9 @@ export default function App() {
         const parsed = JSON.parse(event.target?.result as string);
         if (parsed.sales) {
           setSales(parsed.sales);
+          if (parsed.pixKey) {
+            setPixKey(parsed.pixKey);
+          }
           alert('Backup restaurado com sucesso!');
         }
       } catch (err) {
@@ -1526,10 +1551,29 @@ export default function App() {
               <Settings className="w-16 h-16 text-[#141414]/10 mx-auto mb-4" />
               <h3 className="text-xl font-bold mb-2">Configurações e Backup</h3>
               <p className="text-[#141414]/50 text-sm mb-8 max-w-md mx-auto">
-                Salve os dados do dia para segurança ou carregue um backup anterior para visualizar o histórico.
+                Configure as informações da sua loja e gerencie os backups dos dados.
               </p>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-lg mx-auto">
+              <div className="max-w-lg mx-auto mb-12 space-y-6">
+                <div className="bg-white p-6 rounded-3xl border border-[#141414]/5 shadow-sm space-y-4">
+                  <h4 className="font-bold text-sm uppercase tracking-widest text-[#141414]/40 flex items-center gap-2">
+                    <PieChart className="w-4 h-4" />
+                    Informações de Pagamento
+                  </h4>
+                  <div>
+                    <label className="text-[10px] font-bold uppercase tracking-widest text-[#141414]/40 block mb-1">Chave Pix (SerraFrutt)</label>
+                    <input
+                      type="text"
+                      className="w-full bg-[#F9F9F7] border border-[#141414]/10 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none font-bold"
+                      value={pixKey}
+                      onChange={e => setPixKey(e.target.value)}
+                      placeholder="E-mail, CPF, CNPJ ou Celular"
+                    />
+                    <p className="text-[10px] text-[#141414]/30 mt-1 italic">Esta chave será exibida ao final de cada nota de venda.</p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <button
                   onClick={handleBackup}
                   className="flex items-center justify-center gap-3 bg-[#141414] text-white px-6 py-4 rounded-2xl font-bold hover:bg-[#222] transition-all active:scale-95"
@@ -1543,6 +1587,7 @@ export default function App() {
                   Carregar Backup
                   <input type="file" accept=".json" className="hidden" onChange={handleRestore} />
                 </label>
+              </div>
               </div>
 
               <div className="mt-12 pt-8 border-t border-[#141414]/5 space-y-6">
