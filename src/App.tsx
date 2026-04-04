@@ -76,6 +76,15 @@ export default function App() {
   const [customerSearch, setCustomerSearch] = useState('');
   const [customerViewMode, setCustomerViewMode] = useState<'all' | 'alphabetical' | 'building'>('all');
   const [selectedBuilding, setSelectedBuilding] = useState<string | null>(null);
+
+  // New states for modals and expanded items
+  const [isProductFormOpen, setIsProductFormOpen] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<RegisteredProduct | null>(null);
+  const [expandedProductId, setExpandedProductId] = useState<string | null>(null);
+
+  const [isCustomerFormOpen, setIsCustomerFormOpen] = useState(false);
+  const [editingCustomer, setEditingCustomer] = useState<RegisteredCustomer | null>(null);
+  const [expandedCustomerId, setExpandedCustomerId] = useState<string | null>(null);
   
   // Receipt ref for generation
   const receiptRef = useRef<HTMLDivElement>(null);
@@ -228,13 +237,22 @@ export default function App() {
   };
 
   const addRegisteredProduct = () => {
-    const newProduct: RegisteredProduct = {
-      id: generateId(),
-      name: '',
-      price: 0,
-      unit: 'kg'
-    };
-    setRegisteredProducts([...registeredProducts, newProduct]);
+    setEditingProduct(null);
+    setIsProductFormOpen(true);
+  };
+
+  const saveRegisteredProduct = (product: Omit<RegisteredProduct, 'id'>) => {
+    if (editingProduct) {
+      setRegisteredProducts(registeredProducts.map(p => p.id === editingProduct.id ? { ...p, ...product } : p));
+    } else {
+      const newProduct: RegisteredProduct = {
+        id: generateId(),
+        ...product
+      };
+      setRegisteredProducts([...registeredProducts, newProduct]);
+    }
+    setIsProductFormOpen(false);
+    setEditingProduct(null);
   };
 
   const updateRegisteredProduct = (id: string, updates: Partial<RegisteredProduct>) => {
@@ -277,15 +295,22 @@ export default function App() {
   };
 
   const addRegisteredCustomer = () => {
-    const newCustomer: RegisteredCustomer = {
-      id: generateId(),
-      name: '',
-      associatedNames: [],
-      buildingName: '',
-      buildingNumber: '',
-      phone: ''
-    };
-    setRegisteredCustomers([...registeredCustomers, newCustomer]);
+    setEditingCustomer(null);
+    setIsCustomerFormOpen(true);
+  };
+
+  const saveRegisteredCustomer = (customer: Omit<RegisteredCustomer, 'id'>) => {
+    if (editingCustomer) {
+      setRegisteredCustomers(registeredCustomers.map(c => c.id === editingCustomer.id ? { ...c, ...customer } : c));
+    } else {
+      const newCustomer: RegisteredCustomer = {
+        id: generateId(),
+        ...customer
+      };
+      setRegisteredCustomers([...registeredCustomers, newCustomer]);
+    }
+    setIsCustomerFormOpen(false);
+    setEditingCustomer(null);
   };
 
   const updateRegisteredCustomer = (id: string, updates: Partial<RegisteredCustomer>) => {
@@ -712,7 +737,10 @@ export default function App() {
                         autoFocus
                       />
                       <button
-                        onClick={() => setActiveTab('cadastro_clientes')}
+                        onClick={() => {
+                          setActiveTab('cadastro_clientes');
+                          addRegisteredCustomer();
+                        }}
                         className="p-2 hover:bg-emerald-50 text-emerald-600 rounded-xl transition-all"
                         title="Cadastrar Novo Cliente"
                       >
@@ -1226,74 +1254,59 @@ export default function App() {
               </div>
             </div>
 
-            <div className="bg-white rounded-3xl border border-[#141414]/5 shadow-sm overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left">
-                  <thead>
-                    <tr className="text-[10px] font-bold uppercase tracking-widest text-[#141414]/40 border-b border-[#141414]/5">
-                      <th className="px-6 py-4">Produto</th>
-                      <th className="px-6 py-4">Unidade</th>
-                      <th className="px-6 py-4">Preço (R$)</th>
-                      <th className="px-6 py-4 text-right">Ações</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#141414]/5">
-                    {sortedAndFilteredCatalog.map((product) => (
-                      <tr key={product.id} className="hover:bg-[#F9F9F7] transition-colors">
-                        <td className="px-6 py-3">
-                          <input
-                            type="text"
-                            className="w-full bg-transparent border-none focus:ring-0 font-bold p-0"
-                            value={product.name}
-                            onChange={e => updateRegisteredProduct(product.id, { name: e.target.value })}
-                            placeholder="Nome do produto"
-                            data-product-input={product.id}
-                          />
-                        </td>
-                        <td className="px-6 py-3">
-                          <select
-                            className="bg-transparent border-none focus:ring-0 text-sm p-0 appearance-none"
-                            value={product.unit}
-                            onChange={e => updateRegisteredProduct(product.id, { unit: e.target.value as 'kg' | 'un' })}
-                          >
-                            <option value="kg">Quilo (kg)</option>
-                            <option value="un">Unidade (un)</option>
-                          </select>
-                        </td>
-                        <td className="px-6 py-3">
-                          <input
-                            type="number"
-                            step="0.01"
-                            className="w-24 bg-transparent border-none focus:ring-0 font-mono p-0"
-                            value={product.price || ''}
-                            onChange={e => updateRegisteredProduct(product.id, { price: parseFloat(e.target.value) || 0 })}
-                            onKeyDown={e => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                addRegisteredProduct();
-                              }
-                            }}
-                            placeholder="0.00"
-                          />
-                        </td>
-                        <td className="px-6 py-3 text-right">
-                          <button
-                            onClick={() => deleteRegisteredProduct(product.id)}
-                            className="p-2 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                    {registeredProducts.length === 0 && (
-                      <tr>
-                        <td colSpan={4} className="px-6 py-12 text-center text-[#141414]/30 italic">Nenhum produto cadastrado.</td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {sortedAndFilteredCatalog.map((product) => (
+                <div 
+                  key={product.id} 
+                  className="bg-white rounded-3xl border border-[#141414]/5 shadow-sm overflow-hidden transition-all"
+                >
+                  <button
+                    onClick={() => setExpandedProductId(expandedProductId === product.id ? null : product.id)}
+                    className="w-full px-6 py-4 flex justify-between items-center hover:bg-[#F9F9F7] transition-colors text-left"
+                  >
+                    <span className="font-bold text-sm uppercase tracking-tight">{product.name}</span>
+                    <ChevronRight className={cn("w-4 h-4 text-[#141414]/20 transition-transform", expandedProductId === product.id && "rotate-90")} />
+                  </button>
+                  
+                  {expandedProductId === product.id && (
+                    <div className="px-6 pb-6 pt-2 border-t border-[#141414]/5 space-y-4 bg-[#F9F9F7]/50">
+                      <div className="grid grid-cols-2 gap-4">
+                        <div>
+                          <p className="text-[10px] font-bold uppercase tracking-widest text-[#141414]/30 mb-1">Preço</p>
+                          <p className="font-mono font-bold text-emerald-700">R$ {product.price.toFixed(2)}</p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] font-bold uppercase tracking-widest text-[#141414]/30 mb-1">Unidade</p>
+                          <p className="text-sm font-medium">{product.unit === 'kg' ? 'Quilo (kg)' : 'Unidade (un)'}</p>
+                        </div>
+                      </div>
+                      <div className="flex gap-2 pt-2">
+                        <button
+                          onClick={() => {
+                            setEditingProduct(product);
+                            setIsProductFormOpen(true);
+                          }}
+                          className="flex-1 bg-white border border-[#141414]/10 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-2 hover:bg-emerald-50 hover:text-emerald-600 hover:border-emerald-600 transition-all"
+                        >
+                          <Edit2 className="w-3 h-3" /> Editar
+                        </button>
+                        <button
+                          onClick={() => deleteRegisteredProduct(product.id)}
+                          className="p-2 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition-colors border border-transparent hover:border-red-100"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ))}
+              {registeredProducts.length === 0 && (
+                <div className="col-span-full text-center py-20 bg-white rounded-3xl border border-[#141414]/5">
+                  <Package className="w-12 h-12 text-[#141414]/10 mx-auto mb-4" />
+                  <p className="text-[#141414]/40">Nenhum produto cadastrado.</p>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -1381,89 +1394,63 @@ export default function App() {
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {sortedAndFilteredCustomers.map(customer => (
-                <div key={customer.id} className="bg-white rounded-3xl border border-[#141414]/5 shadow-sm p-6 space-y-4">
-                  <div className="flex justify-between items-start">
-                    <div className="space-y-1">
-                      <input
-                        type="text"
-                        className="text-lg font-bold bg-transparent border-none focus:ring-0 p-0 w-full"
-                        value={customer.name}
-                        onChange={e => updateRegisteredCustomer(customer.id, { name: e.target.value })}
-                        placeholder="Nome do Cliente"
-                      />
-                      <div className="flex items-center gap-2 text-[#141414]/40">
-                        <Building2 className="w-3 h-3" />
-                        <input
-                          type="text"
-                          className="text-xs bg-transparent border-none focus:ring-0 p-0 w-24"
-                          value={customer.buildingName}
-                          onChange={e => updateRegisteredCustomer(customer.id, { buildingName: e.target.value })}
-                          placeholder="Prédio"
-                        />
-                        <span>•</span>
-                        <input
-                          type="text"
-                          className="text-xs bg-transparent border-none focus:ring-0 p-0 w-12"
-                          value={customer.buildingNumber}
-                          onChange={e => updateRegisteredCustomer(customer.id, { buildingNumber: e.target.value })}
-                          placeholder="Nº"
-                        />
+                <div 
+                  key={customer.id} 
+                  className="bg-white rounded-3xl border border-[#141414]/5 shadow-sm overflow-hidden transition-all"
+                >
+                  <button
+                    onClick={() => setExpandedCustomerId(expandedCustomerId === customer.id ? null : customer.id)}
+                    className="w-full px-6 py-4 flex justify-between items-center hover:bg-[#F9F9F7] transition-colors text-left"
+                  >
+                    <span className="font-bold text-sm uppercase tracking-tight">{customer.name}</span>
+                    <ChevronRight className={cn("w-4 h-4 text-[#141414]/20 transition-transform", expandedCustomerId === customer.id && "rotate-90")} />
+                  </button>
+                  
+                  {expandedCustomerId === customer.id && (
+                    <div className="px-6 pb-6 pt-2 border-t border-[#141414]/5 space-y-4 bg-[#F9F9F7]/50">
+                      <div className="grid grid-cols-2 gap-4">
+                        <div>
+                          <p className="text-[10px] font-bold uppercase tracking-widest text-[#141414]/30 mb-1">Prédio / Nº</p>
+                          <p className="text-sm font-medium">{customer.buildingName || '-'} {customer.buildingNumber && `• ${customer.buildingNumber}`}</p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] font-bold uppercase tracking-widest text-[#141414]/30 mb-1">Telefone</p>
+                          <p className="text-sm font-medium">{customer.phone || '-'}</p>
+                        </div>
                       </div>
-                    </div>
-                    <button
-                      onClick={() => deleteRegisteredCustomer(customer.id)}
-                      className="p-2 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition-colors"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-2 text-[#141414]/60">
-                      <Phone className="w-3 h-3" />
-                      <input
-                        type="text"
-                        className="text-xs bg-transparent border-none focus:ring-0 p-0 flex-1"
-                        value={customer.phone}
-                        onChange={e => updateRegisteredCustomer(customer.id, { phone: e.target.value })}
-                        placeholder="Telefone"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <p className="text-[10px] font-bold uppercase tracking-widest text-[#141414]/30">Nomes Associados</p>
-                      <div className="flex flex-wrap gap-1">
-                        {customer.associatedNames.map((name, idx) => (
-                          <div key={idx} className="flex items-center gap-1 bg-[#141414]/5 px-2 py-1 rounded-lg text-[10px] font-bold">
-                            {name}
-                            <button 
-                              onClick={() => {
-                                const newNames = [...customer.associatedNames];
-                                newNames.splice(idx, 1);
-                                updateRegisteredCustomer(customer.id, { associatedNames: newNames });
-                              }}
-                              className="text-red-400 hover:text-red-600"
-                            >
-                              <X className="w-2 h-2" />
-                            </button>
+                      
+                      {customer.associatedNames.length > 0 && (
+                        <div>
+                          <p className="text-[10px] font-bold uppercase tracking-widest text-[#141414]/30 mb-1">Nomes Associados</p>
+                          <div className="flex flex-wrap gap-1">
+                            {customer.associatedNames.map((name, idx) => (
+                              <span key={idx} className="bg-[#141414]/5 px-2 py-1 rounded-lg text-[10px] font-bold">
+                                {name}
+                              </span>
+                            ))}
                           </div>
-                        ))}
-                        <input
-                          type="text"
-                          className="text-[10px] bg-transparent border border-dashed border-[#141414]/10 px-2 py-1 rounded-lg w-20 outline-none focus:border-emerald-500"
-                          placeholder="+ Nome"
-                          onKeyDown={e => {
-                            if (e.key === 'Enter') {
-                              const val = e.currentTarget.value.trim();
-                              if (val && !customer.associatedNames.includes(val)) {
-                                updateRegisteredCustomer(customer.id, { associatedNames: [...customer.associatedNames, val] });
-                                e.currentTarget.value = '';
-                              }
-                            }
+                        </div>
+                      )}
+
+                      <div className="flex gap-2 pt-2">
+                        <button
+                          onClick={() => {
+                            setEditingCustomer(customer);
+                            setIsCustomerFormOpen(true);
                           }}
-                        />
+                          className="flex-1 bg-white border border-[#141414]/10 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-2 hover:bg-emerald-50 hover:text-emerald-600 hover:border-emerald-600 transition-all"
+                        >
+                          <Edit2 className="w-3 h-3" /> Editar
+                        </button>
+                        <button
+                          onClick={() => deleteRegisteredCustomer(customer.id)}
+                          className="p-2 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition-colors border border-transparent hover:border-red-100"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
                       </div>
                     </div>
-                  </div>
+                  )}
                 </div>
               ))}
               {sortedAndFilteredCustomers.length === 0 && (
@@ -1577,6 +1564,10 @@ export default function App() {
         onClose={() => setIsProductModalOpen(false)}
         products={registeredProducts}
         onSelect={handleSelectProduct}
+        onAddProduct={() => {
+          setActiveTab('cadastro_produtos');
+          addRegisteredProduct();
+        }}
       />
 
       <CustomerSelectionModal
@@ -1584,6 +1575,26 @@ export default function App() {
         onClose={() => setIsCustomerModalOpen(false)}
         customers={registeredCustomers}
         onSelect={handleSelectCustomer}
+      />
+
+      <ProductFormModal
+        isOpen={isProductFormOpen}
+        onClose={() => {
+          setIsProductFormOpen(false);
+          setEditingProduct(null);
+        }}
+        onSave={saveRegisteredProduct}
+        initialData={editingProduct}
+      />
+
+      <CustomerFormModal
+        isOpen={isCustomerFormOpen}
+        onClose={() => {
+          setIsCustomerFormOpen(false);
+          setEditingCustomer(null);
+        }}
+        onSave={saveRegisteredCustomer}
+        initialData={editingCustomer}
       />
     </div>
   );
@@ -1702,12 +1713,14 @@ function ProductSelectionModal({
   isOpen, 
   onClose, 
   products, 
-  onSelect 
+  onSelect,
+  onAddProduct
 }: { 
   isOpen: boolean, 
   onClose: () => void, 
   products: RegisteredProduct[], 
-  onSelect: (product: RegisteredProduct) => void 
+  onSelect: (product: RegisteredProduct) => void,
+  onAddProduct: () => void
 }) {
   const [search, setSearch] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -1780,14 +1793,255 @@ function ProductSelectionModal({
             >
               <div>
                 <p className="font-bold">{product.name}</p>
-                <p className="text-xs opacity-60 uppercase tracking-widest">{product.unit}</p>
+                <div className="flex items-center gap-2 text-[10px] opacity-60 uppercase tracking-widest">
+                  R$ {product.price.toFixed(2)} / {product.unit}
+                </div>
               </div>
-              <p className="font-mono font-bold">R$ {product.price.toFixed(2)}</p>
+              <ChevronRight className="w-4 h-4 opacity-20" />
             </button>
           ))}
           {filteredProducts.length === 0 && (
-            <p className="text-center py-8 text-[#141414]/30 italic">Nenhum produto encontrado.</p>
+            <div className="text-center py-12 px-6">
+              <p className="text-[#141414]/30 italic mb-4">Nenhum produto encontrado.</p>
+              <button
+                onClick={() => {
+                  onClose();
+                  onAddProduct();
+                }}
+                className="inline-flex items-center gap-2 bg-emerald-600 text-white px-6 py-3 rounded-2xl font-bold shadow-lg shadow-emerald-600/20 hover:bg-emerald-700 transition-all"
+              >
+                <Plus className="w-4 h-4" /> Cadastrar Novo Produto
+              </button>
+            </div>
           )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ProductFormModal({ 
+  isOpen, 
+  onClose, 
+  onSave, 
+  initialData 
+}: { 
+  isOpen: boolean, 
+  onClose: () => void, 
+  onSave: (product: Omit<RegisteredProduct, 'id'>) => void,
+  initialData: RegisteredProduct | null
+}) {
+  const [name, setName] = useState('');
+  const [price, setPrice] = useState(0);
+  const [unit, setUnit] = useState<'kg' | 'un'>('kg');
+
+  useEffect(() => {
+    if (isOpen) {
+      setName(initialData?.name || '');
+      setPrice(initialData?.price || 0);
+      setUnit(initialData?.unit || 'kg');
+    }
+  }, [isOpen, initialData]);
+
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-[#141414]/60 backdrop-blur-sm">
+      <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden">
+        <div className="p-6 border-b border-[#141414]/5 flex justify-between items-center bg-emerald-50/50">
+          <h3 className="font-bold text-lg flex items-center gap-2">
+            <Package className="w-5 h-5 text-emerald-600" />
+            {initialData ? 'Editar Produto' : 'Novo Produto'}
+          </h3>
+          <button onClick={onClose} className="p-2 hover:bg-[#141414]/5 rounded-xl">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+        <div className="p-6 space-y-4">
+          <div>
+            <label className="text-[10px] font-bold uppercase tracking-widest text-[#141414]/40 block mb-1">Nome do Produto</label>
+            <input
+              type="text"
+              className="w-full bg-[#F9F9F7] border border-[#141414]/10 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none font-bold"
+              value={name}
+              onChange={e => setName(e.target.value)}
+              placeholder="Ex: Tomate Cereja"
+              autoFocus
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="text-[10px] font-bold uppercase tracking-widest text-[#141414]/40 block mb-1">Preço (R$)</label>
+              <input
+                type="number"
+                step="0.01"
+                className="w-full bg-[#F9F9F7] border border-[#141414]/10 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none font-mono font-bold"
+                value={price || ''}
+                onChange={e => setPrice(parseFloat(e.target.value) || 0)}
+                placeholder="0.00"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold uppercase tracking-widest text-[#141414]/40 block mb-1">Unidade</label>
+              <select
+                className="w-full bg-[#F9F9F7] border border-[#141414]/10 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none appearance-none font-bold"
+                value={unit}
+                onChange={e => setUnit(e.target.value as 'kg' | 'un')}
+              >
+                <option value="kg">Quilo (kg)</option>
+                <option value="un">Unidade (un)</option>
+              </select>
+            </div>
+          </div>
+          <button
+            onClick={() => onSave({ name, price, unit })}
+            disabled={!name}
+            className="w-full bg-emerald-600 text-white py-4 rounded-2xl font-bold shadow-lg shadow-emerald-600/20 hover:bg-emerald-700 transition-all active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none"
+          >
+            Salvar Produto
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CustomerFormModal({ 
+  isOpen, 
+  onClose, 
+  onSave, 
+  initialData 
+}: { 
+  isOpen: boolean, 
+  onClose: () => void, 
+  onSave: (customer: Omit<RegisteredCustomer, 'id'>) => void,
+  initialData: RegisteredCustomer | null
+}) {
+  const [name, setName] = useState('');
+  const [buildingName, setBuildingName] = useState('');
+  const [buildingNumber, setBuildingNumber] = useState('');
+  const [phone, setPhone] = useState('');
+  const [associatedNames, setAssociatedNames] = useState<string[]>([]);
+  const [newName, setNewName] = useState('');
+
+  useEffect(() => {
+    if (isOpen) {
+      setName(initialData?.name || '');
+      setBuildingName(initialData?.buildingName || '');
+      setBuildingNumber(initialData?.buildingNumber || '');
+      setPhone(initialData?.phone || '');
+      setAssociatedNames(initialData?.associatedNames || []);
+      setNewName('');
+    }
+  }, [isOpen, initialData]);
+
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-[#141414]/60 backdrop-blur-sm">
+      <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden">
+        <div className="p-6 border-b border-[#141414]/5 flex justify-between items-center bg-emerald-50/50">
+          <h3 className="font-bold text-lg flex items-center gap-2">
+            <Users className="w-5 h-5 text-emerald-600" />
+            {initialData ? 'Editar Cliente' : 'Novo Cliente'}
+          </h3>
+          <button onClick={onClose} className="p-2 hover:bg-[#141414]/5 rounded-xl">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+        <div className="p-6 space-y-4 max-h-[70vh] overflow-y-auto">
+          <div>
+            <label className="text-[10px] font-bold uppercase tracking-widest text-[#141414]/40 block mb-1">Nome Principal</label>
+            <input
+              type="text"
+              className="w-full bg-[#F9F9F7] border border-[#141414]/10 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none font-bold"
+              value={name}
+              onChange={e => setName(e.target.value)}
+              placeholder="Ex: Maria Silva"
+              autoFocus
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="text-[10px] font-bold uppercase tracking-widest text-[#141414]/40 block mb-1">Prédio</label>
+              <input
+                type="text"
+                className="w-full bg-[#F9F9F7] border border-[#141414]/10 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none"
+                value={buildingName}
+                onChange={e => setBuildingName(e.target.value)}
+                placeholder="Nome do prédio"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold uppercase tracking-widest text-[#141414]/40 block mb-1">Número</label>
+              <input
+                type="text"
+                className="w-full bg-[#F9F9F7] border border-[#141414]/10 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none"
+                value={buildingNumber}
+                onChange={e => setBuildingNumber(e.target.value)}
+                placeholder="Ex: 101"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="text-[10px] font-bold uppercase tracking-widest text-[#141414]/40 block mb-1">Telefone</label>
+            <input
+              type="text"
+              className="w-full bg-[#F9F9F7] border border-[#141414]/10 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none"
+              value={phone}
+              onChange={e => setPhone(e.target.value)}
+              placeholder="(00) 00000-0000"
+            />
+          </div>
+          <div>
+            <label className="text-[10px] font-bold uppercase tracking-widest text-[#141414]/40 block mb-1">Nomes Associados</label>
+            <div className="flex flex-wrap gap-2 mb-2">
+              {associatedNames.map((n, idx) => (
+                <span key={idx} className="bg-emerald-50 text-emerald-700 px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-2">
+                  {n}
+                  <button onClick={() => setAssociatedNames(associatedNames.filter((_, i) => i !== idx))}>
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                className="flex-1 bg-[#F9F9F7] border border-[#141414]/10 rounded-xl px-4 py-2 text-sm outline-none focus:border-emerald-500"
+                value={newName}
+                onChange={e => setNewName(e.target.value)}
+                placeholder="Adicionar apelido..."
+                onKeyDown={e => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if (newName.trim()) {
+                      setAssociatedNames([...associatedNames, newName.trim()]);
+                      setNewName('');
+                    }
+                  }
+                }}
+              />
+              <button
+                onClick={() => {
+                  if (newName.trim()) {
+                    setAssociatedNames([...associatedNames, newName.trim()]);
+                    setNewName('');
+                  }
+                }}
+                className="p-2 bg-emerald-50 text-emerald-600 rounded-xl"
+              >
+                <Plus className="w-5 h-5" />
+              </button>
+            </div>
+          </div>
+          <button
+            onClick={() => onSave({ name, buildingName, buildingNumber, phone, associatedNames })}
+            disabled={!name}
+            className="w-full bg-emerald-600 text-white py-4 rounded-2xl font-bold shadow-lg shadow-emerald-600/20 hover:bg-emerald-700 transition-all active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none"
+          >
+            Salvar Cliente
+          </button>
         </div>
       </div>
     </div>
