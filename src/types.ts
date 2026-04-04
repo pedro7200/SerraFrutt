@@ -27,7 +27,17 @@ export interface RegisteredProduct {
   unit: 'kg' | 'un';
 }
 
+export interface RegisteredCustomer {
+  id: string;
+  name: string;
+  associatedNames: string[]; // Aliases
+  buildingName: string;
+  buildingNumber: string;
+  phone: string;
+}
+
 export interface AppData {
   sales: Sale[];
   registeredProducts?: RegisteredProduct[];
+  registeredCustomers?: RegisteredCustomer[];
 }

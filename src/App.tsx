@@ -21,7 +21,12 @@ import {
   Edit2,
   X,
   FileText,
-  AlertCircle
+  AlertCircle,
+  Users,
+  UserPlus,
+  Building2,
+  Phone,
+  Search
 } from 'lucide-react';
 // import { motion, AnimatePresence } from 'motion/react';
 import { format } from 'date-fns';
@@ -29,7 +34,7 @@ import { ptBR } from 'date-fns/locale/pt-BR';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { cn } from './lib/utils';
-import { Sale, SaleItem, PaymentMethod, AppData, RegisteredProduct } from './types';
+import { Sale, SaleItem, PaymentMethod, AppData, RegisteredProduct, RegisteredCustomer } from './types';
 
 const PAYMENT_METHODS: PaymentMethod[] = [
   'Cartão de Crédito',
@@ -48,9 +53,10 @@ const generateId = () => {
 };
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<'venda' | 'contas' | 'fechamento' | 'produtos' | 'cadastro_produtos' | 'backup'>('venda');
+  const [activeTab, setActiveTab] = useState<'venda' | 'contas' | 'fechamento' | 'produtos' | 'cadastro_produtos' | 'cadastro_clientes' | 'backup'>('venda');
   const [sales, setSales] = useState<Sale[]>([]);
   const [registeredProducts, setRegisteredProducts] = useState<RegisteredProduct[]>([]);
+  const [registeredCustomers, setRegisteredCustomers] = useState<RegisteredCustomer[]>([]);
   const [currentSale, setCurrentSale] = useState<Sale | null>(null);
   const [editingSaleId, setEditingSaleId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -60,8 +66,16 @@ export default function App() {
   const [modalTargetSaleId, setModalTargetSaleId] = useState<string | null>(null);
   const [modalTargetItemId, setModalTargetItemId] = useState<string | null>(null);
   
+  // Modal for customer selection
+  const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
+  
   // Search for the catalog tab
   const [catalogSearch, setCatalogSearch] = useState('');
+  
+  // Search for the customers tab
+  const [customerSearch, setCustomerSearch] = useState('');
+  const [customerViewMode, setCustomerViewMode] = useState<'all' | 'alphabetical' | 'building'>('all');
+  const [selectedBuilding, setSelectedBuilding] = useState<string | null>(null);
   
   // Receipt ref for generation
   const receiptRef = useRef<HTMLDivElement>(null);
@@ -78,6 +92,11 @@ export default function App() {
       const savedProducts = localStorage.getItem('feira_gestor_products');
       if (savedProducts) {
         setRegisteredProducts(JSON.parse(savedProducts));
+      }
+
+      const savedCustomers = localStorage.getItem('feira_gestor_customers');
+      if (savedCustomers) {
+        setRegisteredCustomers(JSON.parse(savedCustomers));
       }
     } catch (e) {
       console.error("Error loading data", e);
@@ -100,6 +119,14 @@ export default function App() {
       console.error("Error saving products", e);
     }
   }, [registeredProducts]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('feira_gestor_customers', JSON.stringify(registeredCustomers));
+    } catch (e) {
+      console.error("Error saving customers", e);
+    }
+  }, [registeredCustomers]);
 
   // Auto-focus logic for new items
   useEffect(() => {
@@ -220,11 +247,96 @@ export default function App() {
     }
   };
 
+  const handleCustomerBackup = () => {
+    const data = JSON.stringify(registeredCustomers, null, 2);
+    const blob = new Blob([data], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `clientes-serrafrutt-${format(new Date(), 'yyyy-MM-dd')}.json`;
+    link.click();
+  };
+
+  const handleCustomerRestore = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      try {
+        const parsed = JSON.parse(event.target?.result as string);
+        if (Array.isArray(parsed)) {
+          setRegisteredCustomers(parsed);
+          alert('Clientes restaurados com sucesso!');
+        }
+      } catch (err) {
+        alert('Erro ao restaurar clientes. Arquivo inválido.');
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const addRegisteredCustomer = () => {
+    const newCustomer: RegisteredCustomer = {
+      id: generateId(),
+      name: '',
+      associatedNames: [],
+      buildingName: '',
+      buildingNumber: '',
+      phone: ''
+    };
+    setRegisteredCustomers([...registeredCustomers, newCustomer]);
+  };
+
+  const updateRegisteredCustomer = (id: string, updates: Partial<RegisteredCustomer>) => {
+    setRegisteredCustomers(registeredCustomers.map(c => c.id === id ? { ...c, ...updates } : c));
+  };
+
+  const deleteRegisteredCustomer = (id: string) => {
+    if (confirm('Excluir este cliente permanentemente?')) {
+      setRegisteredCustomers(registeredCustomers.filter(c => c.id !== id));
+    }
+  };
+
+  const handleSelectCustomer = (customer: RegisteredCustomer) => {
+    if (currentSale) {
+      setCurrentSale({ ...currentSale, clientName: customer.name });
+    }
+    setIsCustomerModalOpen(false);
+  };
+
   const sortedAndFilteredCatalog = useMemo(() => {
     return registeredProducts
       .filter(p => p.name.toLowerCase().includes(catalogSearch.toLowerCase()))
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [registeredProducts, catalogSearch]);
+
+  const sortedAndFilteredCustomers = useMemo(() => {
+    let filtered = registeredCustomers.filter(c => {
+      const searchLower = customerSearch.toLowerCase();
+      return (
+        c.name.toLowerCase().includes(searchLower) ||
+        c.associatedNames.some(name => name.toLowerCase().includes(searchLower)) ||
+        c.buildingName.toLowerCase().includes(searchLower) ||
+        c.phone.includes(customerSearch)
+      );
+    });
+
+    if (customerViewMode === 'alphabetical') {
+      return [...filtered].sort((a, b) => a.name.localeCompare(b.name));
+    }
+
+    if (customerViewMode === 'building' && selectedBuilding) {
+      return filtered.filter(c => c.buildingName === selectedBuilding);
+    }
+
+    return filtered;
+  }, [registeredCustomers, customerSearch, customerViewMode, selectedBuilding]);
+
+  const buildings = useMemo(() => {
+    const uniqueBuildings = Array.from(new Set(registeredCustomers.map(c => c.buildingName).filter(Boolean)));
+    return uniqueBuildings.sort();
+  }, [registeredCustomers]);
 
   const addItemToSale = (saleId: string) => {
     const newItem: SaleItem = {
@@ -581,26 +693,32 @@ export default function App() {
             ) : (
               <div className="bg-white rounded-3xl shadow-xl border border-[#141414]/5 overflow-hidden">
                 <div className="p-6 border-b border-[#141414]/5 bg-emerald-50/50 flex justify-between items-center">
-                  <div className="flex-1">
+                  <div className="flex-1 relative">
                     <label className="text-[10px] font-bold uppercase tracking-widest text-[#141414]/40 block mb-1">Nome do Cliente</label>
-                    <input
-                      type="text"
-                      placeholder="Ex: Maria Silva"
-                      className="text-xl font-bold bg-transparent border-none focus:ring-0 p-0 w-full placeholder:text-[#141414]/20"
-                      value={currentSale.clientName}
-                      onChange={e => setCurrentSale({ ...currentSale, clientName: e.target.value })}
-                      onKeyDown={e => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          const firstItem = currentSale.items[0];
-                          if (firstItem) {
-                            const input = document.querySelector(`[data-item-input="${firstItem.id}"]`) as HTMLInputElement;
-                            if (input) input.focus();
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        placeholder="Ex: Maria Silva"
+                        className="text-xl font-bold bg-transparent border-none focus:ring-0 p-0 w-full placeholder:text-[#141414]/20 cursor-pointer"
+                        value={currentSale.clientName}
+                        readOnly
+                        onClick={() => setIsCustomerModalOpen(true)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            setIsCustomerModalOpen(true);
                           }
-                        }
-                      }}
-                      autoFocus
-                    />
+                        }}
+                        autoFocus
+                      />
+                      <button
+                        onClick={() => setActiveTab('cadastro_clientes')}
+                        className="p-2 hover:bg-emerald-50 text-emerald-600 rounded-xl transition-all"
+                        title="Cadastrar Novo Cliente"
+                      >
+                        <UserPlus className="w-5 h-5" />
+                      </button>
+                    </div>
                   </div>
                   <button 
                     onClick={cancelCurrentSale}
@@ -1180,6 +1298,184 @@ export default function App() {
           </div>
         )}
 
+        {activeTab === 'cadastro_clientes' && (
+          <div className="space-y-6">
+            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+              <div>
+                <h2 className="text-2xl font-bold tracking-tight">Cadastro de Clientes</h2>
+                <p className="text-sm text-[#141414]/40">Gerencie seus clientes e endereços.</p>
+              </div>
+              <div className="flex flex-wrap gap-2 w-full md:w-auto">
+                <div className="relative flex-1 md:w-64">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#141414]/30" />
+                  <input
+                    type="text"
+                    placeholder="Pesquisar cliente..."
+                    className="w-full pl-9 pr-4 py-2 bg-white border border-[#141414]/10 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none"
+                    value={customerSearch}
+                    onChange={e => setCustomerSearch(e.target.value)}
+                  />
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    onClick={handleCustomerBackup}
+                    className="p-2 bg-white border border-[#141414]/10 rounded-xl text-[#141414]/60 hover:bg-[#F9F9F7] transition-all"
+                    title="Backup de Clientes"
+                  >
+                    <Download className="w-5 h-5" />
+                  </button>
+                  <label className="p-2 bg-white border border-[#141414]/10 rounded-xl text-[#141414]/60 hover:bg-[#F9F9F7] transition-all cursor-pointer" title="Restaurar Clientes">
+                    <Upload className="w-5 h-5" />
+                    <input type="file" accept=".json" className="hidden" onChange={handleCustomerRestore} />
+                  </label>
+                  <button
+                    onClick={addRegisteredCustomer}
+                    className="bg-emerald-600 text-white px-4 py-2 rounded-xl font-bold text-sm flex items-center gap-2 shadow-lg shadow-emerald-600/20 hover:bg-emerald-700 transition-all"
+                  >
+                    <UserPlus className="w-4 h-4" /> Novo Cliente
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex gap-2 p-1 bg-[#141414]/5 rounded-2xl w-fit">
+              <button 
+                onClick={() => setCustomerViewMode('all')}
+                className={cn("px-4 py-2 rounded-xl text-xs font-bold transition-all", customerViewMode === 'all' ? "bg-white shadow-sm text-emerald-600" : "text-[#141414]/40")}
+              >
+                Todos
+              </button>
+              <button 
+                onClick={() => setCustomerViewMode('alphabetical')}
+                className={cn("px-4 py-2 rounded-xl text-xs font-bold transition-all", customerViewMode === 'alphabetical' ? "bg-white shadow-sm text-emerald-600" : "text-[#141414]/40")}
+              >
+                Ordem Alfabética
+              </button>
+              <button 
+                onClick={() => setCustomerViewMode('building')}
+                className={cn("px-4 py-2 rounded-xl text-xs font-bold transition-all", customerViewMode === 'building' ? "bg-white shadow-sm text-emerald-600" : "text-[#141414]/40")}
+              >
+                Por Prédio
+              </button>
+            </div>
+
+            {customerViewMode === 'building' && (
+              <div className="flex flex-wrap gap-2">
+                {buildings.map(building => (
+                  <button
+                    key={building}
+                    onClick={() => setSelectedBuilding(selectedBuilding === building ? null : building)}
+                    className={cn(
+                      "px-4 py-2 rounded-xl text-xs font-bold border transition-all",
+                      selectedBuilding === building 
+                        ? "bg-emerald-600 text-white border-emerald-600" 
+                        : "bg-white text-[#141414]/60 border-[#141414]/10 hover:border-emerald-600"
+                    )}
+                  >
+                    {building}
+                  </button>
+                ))}
+                {buildings.length === 0 && <p className="text-xs text-[#141414]/30 italic">Nenhum prédio cadastrado.</p>}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {sortedAndFilteredCustomers.map(customer => (
+                <div key={customer.id} className="bg-white rounded-3xl border border-[#141414]/5 shadow-sm p-6 space-y-4">
+                  <div className="flex justify-between items-start">
+                    <div className="space-y-1">
+                      <input
+                        type="text"
+                        className="text-lg font-bold bg-transparent border-none focus:ring-0 p-0 w-full"
+                        value={customer.name}
+                        onChange={e => updateRegisteredCustomer(customer.id, { name: e.target.value })}
+                        placeholder="Nome do Cliente"
+                      />
+                      <div className="flex items-center gap-2 text-[#141414]/40">
+                        <Building2 className="w-3 h-3" />
+                        <input
+                          type="text"
+                          className="text-xs bg-transparent border-none focus:ring-0 p-0 w-24"
+                          value={customer.buildingName}
+                          onChange={e => updateRegisteredCustomer(customer.id, { buildingName: e.target.value })}
+                          placeholder="Prédio"
+                        />
+                        <span>•</span>
+                        <input
+                          type="text"
+                          className="text-xs bg-transparent border-none focus:ring-0 p-0 w-12"
+                          value={customer.buildingNumber}
+                          onChange={e => updateRegisteredCustomer(customer.id, { buildingNumber: e.target.value })}
+                          placeholder="Nº"
+                        />
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => deleteRegisteredCustomer(customer.id)}
+                      className="p-2 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition-colors"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2 text-[#141414]/60">
+                      <Phone className="w-3 h-3" />
+                      <input
+                        type="text"
+                        className="text-xs bg-transparent border-none focus:ring-0 p-0 flex-1"
+                        value={customer.phone}
+                        onChange={e => updateRegisteredCustomer(customer.id, { phone: e.target.value })}
+                        placeholder="Telefone"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-[10px] font-bold uppercase tracking-widest text-[#141414]/30">Nomes Associados</p>
+                      <div className="flex flex-wrap gap-1">
+                        {customer.associatedNames.map((name, idx) => (
+                          <div key={idx} className="flex items-center gap-1 bg-[#141414]/5 px-2 py-1 rounded-lg text-[10px] font-bold">
+                            {name}
+                            <button 
+                              onClick={() => {
+                                const newNames = [...customer.associatedNames];
+                                newNames.splice(idx, 1);
+                                updateRegisteredCustomer(customer.id, { associatedNames: newNames });
+                              }}
+                              className="text-red-400 hover:text-red-600"
+                            >
+                              <X className="w-2 h-2" />
+                            </button>
+                          </div>
+                        ))}
+                        <input
+                          type="text"
+                          className="text-[10px] bg-transparent border border-dashed border-[#141414]/10 px-2 py-1 rounded-lg w-20 outline-none focus:border-emerald-500"
+                          placeholder="+ Nome"
+                          onKeyDown={e => {
+                            if (e.key === 'Enter') {
+                              const val = e.currentTarget.value.trim();
+                              if (val && !customer.associatedNames.includes(val)) {
+                                updateRegisteredCustomer(customer.id, { associatedNames: [...customer.associatedNames, val] });
+                                e.currentTarget.value = '';
+                              }
+                            }
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+              {sortedAndFilteredCustomers.length === 0 && (
+                <div className="col-span-full text-center py-20 bg-white rounded-3xl border border-[#141414]/5">
+                  <Users className="w-12 h-12 text-[#141414]/10 mx-auto mb-4" />
+                  <p className="text-[#141414]/40">Nenhum cliente encontrado.</p>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {activeTab === 'backup' && (
           <div className="space-y-6">
             <div className="bg-white rounded-3xl border border-[#141414]/5 shadow-sm p-8 text-center">
@@ -1262,6 +1558,12 @@ export default function App() {
             label="Catálogo" 
           />
           <NavButton 
+            active={activeTab === 'cadastro_clientes'} 
+            onClick={() => setActiveTab('cadastro_clientes')} 
+            icon={<Users className="w-5 h-5" />} 
+            label="Clientes" 
+          />
+          <NavButton 
             active={activeTab === 'backup'} 
             onClick={() => setActiveTab('backup')} 
             icon={<Settings className="w-5 h-5" />} 
@@ -1276,6 +1578,122 @@ export default function App() {
         products={registeredProducts}
         onSelect={handleSelectProduct}
       />
+
+      <CustomerSelectionModal
+        isOpen={isCustomerModalOpen}
+        onClose={() => setIsCustomerModalOpen(false)}
+        customers={registeredCustomers}
+        onSelect={handleSelectCustomer}
+      />
+    </div>
+  );
+}
+
+function CustomerSelectionModal({ 
+  isOpen, 
+  onClose, 
+  customers, 
+  onSelect 
+}: { 
+  isOpen: boolean, 
+  onClose: () => void, 
+  customers: RegisteredCustomer[], 
+  onSelect: (customer: RegisteredCustomer) => void 
+}) {
+  const [search, setSearch] = useState('');
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const filteredCustomers = useMemo(() => {
+    const searchLower = search.toLowerCase();
+    return customers
+      .filter(c => 
+        c.name.toLowerCase().includes(searchLower) ||
+        c.associatedNames.some(name => name.toLowerCase().includes(searchLower)) ||
+        c.buildingName.toLowerCase().includes(searchLower)
+      )
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [customers, search]);
+
+  useEffect(() => {
+    if (isOpen) {
+      setSearch('');
+      setSelectedIndex(0);
+      setTimeout(() => inputRef.current?.focus(), 100);
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    setSelectedIndex(0);
+  }, [filteredCustomers]);
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setSelectedIndex(prev => Math.min(prev + 1, filteredCustomers.length - 1));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setSelectedIndex(prev => Math.max(prev - 1, 0));
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (filteredCustomers[selectedIndex]) {
+        onSelect(filteredCustomers[selectedIndex]);
+      }
+    } else if (e.key === 'Escape') {
+      onClose();
+    }
+  };
+
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#141414]/40 backdrop-blur-sm">
+      <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh]">
+        <div className="p-4 border-b border-[#141414]/5 flex items-center gap-3">
+          <Users className="w-5 h-5 text-emerald-600" />
+          <input
+            ref={inputRef}
+            type="text"
+            placeholder="Pesquisar cliente..."
+            className="flex-1 bg-transparent border-none focus:ring-0 text-lg font-bold outline-none"
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            onKeyDown={handleKeyDown}
+          />
+          <button onClick={onClose} className="p-2 hover:bg-[#141414]/5 rounded-xl">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+        <div className="flex-1 overflow-y-auto p-2">
+          {filteredCustomers.map((customer, index) => (
+            <button
+              key={customer.id}
+              onClick={() => onSelect(customer)}
+              className={cn(
+                "w-full flex justify-between items-center p-4 rounded-2xl transition-all text-left",
+                index === selectedIndex ? "bg-emerald-50 text-emerald-700" : "hover:bg-[#F9F9F7]"
+              )}
+            >
+              <div>
+                <p className="font-bold">{customer.name}</p>
+                <div className="flex items-center gap-2 text-[10px] opacity-60 uppercase tracking-widest">
+                  <Building2 className="w-3 h-3" />
+                  {customer.buildingName} {customer.buildingNumber && `• Nº ${customer.buildingNumber}`}
+                </div>
+                {customer.associatedNames.length > 0 && (
+                  <p className="text-[10px] opacity-40 mt-1">
+                    Também conhecido como: {customer.associatedNames.join(', ')}
+                  </p>
+                )}
+              </div>
+              <ChevronRight className="w-4 h-4 opacity-20" />
+            </button>
+          ))}
+          {filteredCustomers.length === 0 && (
+            <p className="text-center py-8 text-[#141414]/30 italic">Nenhum cliente encontrado.</p>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
