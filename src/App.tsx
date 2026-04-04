@@ -26,7 +26,8 @@ import {
   UserPlus,
   Building2,
   Phone,
-  Search
+  Search,
+  MessageCircle
 } from 'lucide-react';
 // import { motion, AnimatePresence } from 'motion/react';
 import { format } from 'date-fns';
@@ -469,64 +470,103 @@ export default function App() {
     }
   };
 
+  const generateReceiptPDF = (sale: Sale) => {
+    const doc = new jsPDF();
+
+    // Header
+    doc.setFontSize(20);
+    doc.setFont('helvetica', 'bold');
+    doc.text('SerraFrutt', 105, 20, { align: 'center' });
+    
+    doc.setFontSize(10);
+    doc.setFont('helvetica', 'normal');
+    doc.text('COMPROVANTE DE VENDA', 105, 28, { align: 'center' });
+    
+    const dateStr = format(new Date(sale.closedAt || sale.createdAt), "dd/MM/yyyy HH:mm");
+    doc.text(`DATA: ${dateStr}`, 105, 35, { align: 'center' });
+    
+    doc.line(20, 40, 190, 40);
+
+    // Client
+    doc.setFontSize(12);
+    doc.setFont('helvetica', 'bold');
+    doc.text(`CLIENTE: ${sale.clientName || 'CONSUMIDOR'}`, 20, 50);
+
+    // Table
+    const tableData = sale.items.map(item => [
+      item.productName || 'ITEM',
+      `${item.quantity} ${item.unit}`,
+      `R$ ${item.unitPrice.toFixed(2)}`,
+      `R$ ${item.total.toFixed(2)}`
+    ]);
+
+    autoTable(doc, {
+      startY: 55,
+      head: [['PRODUTO', 'QTD', 'VALOR UNIT.', 'TOTAL']],
+      body: tableData,
+      theme: 'striped',
+      headStyles: { fillColor: [16, 185, 129] }, // Emerald-600
+      margin: { left: 20, right: 20 },
+    });
+
+    const finalY = ((doc as any).lastAutoTable?.finalY || 150) + 10;
+
+    // Footer
+    doc.line(20, finalY, 190, finalY);
+    doc.setFontSize(14);
+    doc.setFont('helvetica', 'bold');
+    doc.text('TOTAL GERAL:', 20, finalY + 10);
+    doc.text(`R$ ${sale.total.toFixed(2)}`, 190, finalY + 10, { align: 'right' });
+
+    doc.setFontSize(10);
+    doc.setFont('helvetica', 'normal');
+    doc.text('FORMA DE PAGAMENTO:', 20, finalY + 18);
+    doc.text(sale.paymentMethod?.toUpperCase() || '-', 190, finalY + 18, { align: 'right' });
+
+    doc.setFontSize(8);
+    doc.text('Obrigado pela preferência!', 105, finalY + 30, { align: 'center' });
+
+    return doc;
+  };
+
+  const shareViaWhatsApp = async (sale: Sale) => {
+    const customer = registeredCustomers.find(c => c.name === sale.clientName);
+    const phone = customer?.phone?.replace(/\D/g, '') || '';
+    
+    try {
+      const doc = generateReceiptPDF(sale);
+      const blob = doc.output('blob');
+      const fileName = `nota-${sale.clientName || 'cliente'}-${format(new Date(sale.closedAt || sale.createdAt), 'yyyy-MM-dd-HHmm')}.pdf`;
+      const file = new File([blob], fileName, { type: 'application/pdf' });
+
+      // Try Web Share API first (best for mobile)
+      if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          files: [file],
+          title: 'Nota de Venda - SerraFrutt',
+          text: `Segue a nota da compra de ${sale.clientName || 'cliente'}.`,
+        });
+      } else {
+        // Fallback: Download and open WhatsApp
+        doc.save(fileName);
+        const message = encodeURIComponent(`Olá, segue a nota da sua compra na SerraFrutt (arquivo PDF baixado).`);
+        const whatsappUrl = `https://wa.me/55${phone}?text=${message}`;
+        window.open(whatsappUrl, '_blank');
+      }
+    } catch (error) {
+      console.error('Erro ao compartilhar:', error);
+      // Last resort fallback
+      const message = encodeURIComponent(`Olá, segue a nota da sua compra na SerraFrutt.`);
+      const whatsappUrl = `https://wa.me/55${phone}?text=${message}`;
+      window.open(whatsappUrl, '_blank');
+    }
+  };
+
   const downloadReceipt = async (sale: Sale) => {
     try {
-      const doc = new jsPDF();
-
-      // Header
-      doc.setFontSize(20);
-      doc.setFont('helvetica', 'bold');
-      doc.text('SerraFrutt', 105, 20, { align: 'center' });
-      
-      doc.setFontSize(10);
-      doc.setFont('helvetica', 'normal');
-      doc.text('COMPROVANTE DE VENDA', 105, 28, { align: 'center' });
-      
-      const dateStr = format(new Date(sale.closedAt || sale.createdAt), "dd/MM/yyyy HH:mm");
-      doc.text(`DATA: ${dateStr}`, 105, 35, { align: 'center' });
-      
-      doc.line(20, 40, 190, 40);
-
-      // Client
-      doc.setFontSize(12);
-      doc.setFont('helvetica', 'bold');
-      doc.text(`CLIENTE: ${sale.clientName || 'CONSUMIDOR'}`, 20, 50);
-
-      // Table
-      const tableData = sale.items.map(item => [
-        item.productName || 'ITEM',
-        `${item.quantity} ${item.unit}`,
-        `R$ ${item.unitPrice.toFixed(2)}`,
-        `R$ ${item.total.toFixed(2)}`
-      ]);
-
-      autoTable(doc, {
-        startY: 55,
-        head: [['PRODUTO', 'QTD', 'VALOR UNIT.', 'TOTAL']],
-        body: tableData,
-        theme: 'striped',
-        headStyles: { fillColor: [16, 185, 129] }, // Emerald-600
-        margin: { left: 20, right: 20 },
-      });
-
-      const finalY = ((doc as any).lastAutoTable?.finalY || 150) + 10;
-
-      // Footer
-      doc.line(20, finalY, 190, finalY);
-      doc.setFontSize(14);
-      doc.setFont('helvetica', 'bold');
-      doc.text('TOTAL GERAL:', 20, finalY + 10);
-      doc.text(`R$ ${sale.total.toFixed(2)}`, 190, finalY + 10, { align: 'right' });
-
-      doc.setFontSize(10);
-      doc.setFont('helvetica', 'normal');
-      doc.text('FORMA DE PAGAMENTO:', 20, finalY + 18);
-      doc.text(sale.paymentMethod?.toUpperCase() || '-', 190, finalY + 18, { align: 'right' });
-
-      doc.setFontSize(8);
-      doc.text('Obrigado pela preferência!', 105, finalY + 30, { align: 'center' });
-
-      doc.save(`nota-${sale.clientName || 'cliente'}-${format(new Date(sale.closedAt || sale.createdAt), 'yyyy-MM-dd-HHmm')}.pdf`);
+      const doc = generateReceiptPDF(sale);
+      const fileName = `nota-${sale.clientName || 'cliente'}-${format(new Date(sale.closedAt || sale.createdAt), 'yyyy-MM-dd-HHmm')}.pdf`;
+      doc.save(fileName);
     } catch (err) {
       console.error('Error generating PDF', err);
       alert('Erro ao gerar PDF da nota.');
@@ -970,6 +1010,13 @@ export default function App() {
                             <Download className="w-5 h-5 text-emerald-600" />
                           </button>
                           <button 
+                            onClick={() => shareViaWhatsApp(sale)}
+                            className="p-2 hover:bg-emerald-50 rounded-xl transition-colors"
+                            title="Enviar via WhatsApp"
+                          >
+                            <MessageCircle className="w-5 h-5 text-emerald-600" />
+                          </button>
+                          <button 
                             onClick={() => deleteSale(sale.id)}
                             className="flex items-center gap-1 px-3 py-2 bg-red-50 text-red-600 rounded-xl hover:bg-red-100 transition-colors"
                             title="Excluir Venda"
@@ -1138,12 +1185,22 @@ export default function App() {
                     </div>
                     <div className="flex items-center gap-4">
                       <p className="font-mono font-bold text-amber-900">R$ {sale.total.toFixed(2)}</p>
-                      <button 
-                        onClick={() => downloadReceipt(sale)}
-                        className="p-2 bg-white rounded-xl text-amber-600 shadow-sm hover:shadow-md transition-all"
-                      >
-                        <Download className="w-4 h-4" />
-                      </button>
+                      <div className="flex gap-2">
+                        <button 
+                          onClick={() => downloadReceipt(sale)}
+                          className="p-2 bg-white rounded-xl text-amber-600 shadow-sm hover:shadow-md transition-all"
+                          title="Baixar Nota"
+                        >
+                          <Download className="w-4 h-4" />
+                        </button>
+                        <button 
+                          onClick={() => shareViaWhatsApp(sale)}
+                          className="p-2 bg-white rounded-xl text-emerald-600 shadow-sm hover:shadow-md transition-all"
+                          title="Enviar via WhatsApp"
+                        >
+                          <MessageCircle className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 ))}
